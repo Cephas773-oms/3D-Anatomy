@@ -784,6 +784,84 @@
     .quiz-opt.correct { border-color: var(--success); background: rgba(16, 185, 129, 0.18); }
     .quiz-opt.wrong { border-color: var(--danger); background: rgba(244, 63, 94, 0.18); }
 
+    /* Live Body Process Control Bar (non-blocking bottom dock above attr-bar) */
+    .process-bar {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      background: rgba(5, 11, 22, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.44);
+      border-radius: 14px;
+      padding: 7px 10px;
+      max-width: calc(100% - 16px);
+      width: 580px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72);
+    }
+    .process-bar.visible { display: flex; }
+    .proc-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-wrap: nowrap;
+    }
+    .proc-bar-row::-webkit-scrollbar { display: none; }
+    .proc-title-pill {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--cyan);
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .proc-stage-text {
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sf-cat-tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding: 8px 10px 2px;
+      flex-shrink: 0;
+      scrollbar-width: none;
+    }
+    .sf-cat-tabs::-webkit-scrollbar { display: none; }
+    .proc-card {
+      background: linear-gradient(180deg, rgba(16, 33, 62, 0.85), rgba(9, 19, 36, 0.9));
+      border: 1px solid var(--border-glass);
+      border-radius: 16px;
+      padding: 15px;
+      cursor: pointer;
+      transition: border-color 0.15s, transform 0.12s;
+    }
+    .proc-card:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .proc-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      box-shadow: 0 0 8px currentColor;
+      flex-shrink: 0;
+    }
+    .proc-picker-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-top: 6px;
+    }
+
     @media (max-width: 980px) {
       .sidebar {
         position: fixed;
@@ -993,10 +1071,21 @@ function getMaterialSpecForStructure(key, sys) {
 
 const OA3D_ATTRIBUTION = 'Anatomy: BodyParts3D © DBCLS (CC BY 4.0) · Female Organs: Human Reference Atlas / HuBMAP (CC BY 4.0) · Female Body: MakeHuman (CC0) · Adapted via open-anatomy-3d (CC BY 4.0)';
 
-// Verified downloadable CC-licensed human anatomy models fetched live from Sketchfab Data API v3
+// Verified downloadable CC-licensed models fetched live from Sketchfab Data API v3
+// Organized into Full Systems, Organs, Tissues & Micro-Anatomy, and Cells & Molecules
+const SKETCHFAB_CATEGORIES = [
+  { id: 'all', label: 'All' },
+  { id: 'systems', label: 'Systems' },
+  { id: 'organs', label: 'Organs' },
+  { id: 'tissues', label: 'Tissues' },
+  { id: 'cells', label: 'Cells' }
+];
+
 const SKETCHFAB_MODELS = [
+  // ---- FULL SYSTEMS ----
   {
     uid: '5cfafb312f504815aa3fec55735607a6',
+    category: 'systems',
     title: 'Z-Anatomy: Splanchnology (Internal Organs)',
     short: 'Internal Organs',
     author: 'Z-Anatomy',
@@ -1010,6 +1099,7 @@ const SKETCHFAB_MODELS = [
   },
   {
     uid: '0caae8f894cc40b69f3f78adf14b9665',
+    category: 'systems',
     title: 'Z-Anatomy: Angiology (Heart & Vessels)',
     short: 'Heart & Vessels',
     author: 'Z-Anatomy',
@@ -1023,6 +1113,7 @@ const SKETCHFAB_MODELS = [
   },
   {
     uid: '3bfe9ac6efd84555a311f8ea50dd174d',
+    category: 'systems',
     title: 'Z-Anatomy: Neurology (Brain & Nerves)',
     short: 'Brain & Nerves',
     author: 'Z-Anatomy',
@@ -1036,6 +1127,7 @@ const SKETCHFAB_MODELS = [
   },
   {
     uid: '31b40fd809b14665b93773936d67c52c',
+    category: 'systems',
     title: 'Z-Anatomy: Myology (Muscular System)',
     short: 'Muscles',
     author: 'Z-Anatomy',
@@ -1049,6 +1141,7 @@ const SKETCHFAB_MODELS = [
   },
   {
     uid: 'a890d801336047d683d56d8bc676e894',
+    category: 'systems',
     title: 'Z-Anatomy: Arthrology (Joints & Ligaments)',
     short: 'Joints',
     author: 'Z-Anatomy',
@@ -1061,33 +1154,8 @@ const SKETCHFAB_MODELS = [
     desc: 'Complete joint capsules, cartilage, and ligamentous skeleton atlas.'
   },
   {
-    uid: '74e22fd93f62468daf7a8955aa69cd76',
-    title: 'Human Organs',
-    short: 'Organ Pack',
-    author: 'Devin Eggleston',
-    authorUrl: 'https://sketchfab.com/deggleston',
-    url: 'https://sketchfab.com/3d-models/human-organs-74e22fd93f62468daf7a8955aa69cd76',
-    license: 'CC BY 4.0',
-    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-    faces: '44K',
-    sys: 'organs',
-    desc: 'Lightweight, fast-loading human visceral organs collection ideal for mobile devices.'
-  },
-  {
-    uid: '3f8072336ce94d18b3d0d055a1ece089',
-    title: 'Realistic Human Heart',
-    short: 'Heart Detail',
-    author: 'neshallads',
-    authorUrl: 'https://sketchfab.com/neshallads',
-    url: 'https://sketchfab.com/3d-models/realistic-human-heart-3f8072336ce94d18b3d0d055a1ece089',
-    license: 'CC BY 4.0',
-    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-    faces: '22.6K',
-    sys: 'vessels',
-    desc: 'Photorealistic PBR textured human heart with coronary vessels and great arteries.'
-  },
-  {
     uid: 'ab11ebff89224f03bd75efede1164cf6',
+    category: 'systems',
     title: 'Male Full Body Écorché',
     short: 'Écorché Body',
     author: 'diegoluga',
@@ -1101,6 +1169,7 @@ const SKETCHFAB_MODELS = [
   },
   {
     uid: '4de7b96a351a4a35b1b6e5415277ff07',
+    category: 'systems',
     title: 'Human Skeleton',
     short: 'Skeleton',
     author: 'diegoluga',
@@ -1111,6 +1180,519 @@ const SKETCHFAB_MODELS = [
     faces: '379K',
     sys: 'skeleton',
     desc: 'High-accuracy full human skeleton model with realistic osteological proportions.'
+  },
+
+  // ---- INDIVIDUAL REAL ORGANS ----
+  {
+    uid: '74e22fd93f62468daf7a8955aa69cd76',
+    category: 'organs',
+    title: 'Human Organs Collection',
+    short: 'Organ Pack',
+    author: 'Devin Eggleston',
+    authorUrl: 'https://sketchfab.com/deggleston',
+    url: 'https://sketchfab.com/3d-models/human-organs-74e22fd93f62468daf7a8955aa69cd76',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '44K',
+    sys: 'organs',
+    desc: 'Lightweight, fast-loading human visceral organs collection ideal for mobile devices.'
+  },
+  {
+    uid: '3f8072336ce94d18b3d0d055a1ece089',
+    category: 'organs',
+    title: 'Realistic Human Heart',
+    short: 'Human Heart',
+    author: 'neshallads',
+    authorUrl: 'https://sketchfab.com/neshallads',
+    url: 'https://sketchfab.com/3d-models/realistic-human-heart-3f8072336ce94d18b3d0d055a1ece089',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '22.6K',
+    sys: 'vessels',
+    desc: 'Photorealistic PBR textured human heart with coronary vessels and great arteries.'
+  },
+  {
+    uid: 'ce09f4099a68467880f46e61eb9a3531',
+    category: 'organs',
+    title: 'Realistic Human Lungs',
+    short: 'Human Lungs',
+    author: 'neshallads',
+    authorUrl: 'https://sketchfab.com/neshallads',
+    url: 'https://sketchfab.com/3d-models/realistic-human-lungs-ce09f4099a68467880f46e61eb9a3531',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '64K',
+    sys: 'organs',
+    desc: 'Detailed right and left human lungs with trachea and bronchial bifurcation.'
+  },
+  {
+    uid: '0aa0e33c5c854d1bab7bac9e1c7acaec',
+    category: 'organs',
+    title: 'Human Brain, Cerebrum & Brainstem',
+    short: 'Human Brain',
+    author: 'FrankJohansson',
+    authorUrl: 'https://sketchfab.com/pranktoy',
+    url: 'https://sketchfab.com/3d-models/human-brain-cerebrum-brainstem-0aa0e33c5c854d1bab7bac9e1c7acaec',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '45.3K',
+    sys: 'nerves',
+    desc: 'Clear anatomical model of cortical lobes, cerebellum, and brainstem pathways.'
+  },
+  {
+    uid: '6c4e9bd0d49f4828b804259330c0c6c4',
+    category: 'organs',
+    title: 'Human Liver & Gallbladder',
+    short: 'Liver & Bile',
+    author: 'ElliotSS',
+    authorUrl: 'https://sketchfab.com/ElliotSS',
+    url: 'https://sketchfab.com/3d-models/human-liver-and-gallbladder-6c4e9bd0d49f4828b804259330c0c6c4',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '79.2K',
+    sys: 'organs',
+    desc: 'Lobular liver anatomy displaying the gallbladder, hepatic veins, and biliary ducts.'
+  },
+  {
+    uid: 'e1476ceb1e3b4412af5418eee9c5ed08',
+    category: 'organs',
+    title: 'Human Kidney',
+    short: 'Kidney',
+    author: 'neshallads',
+    authorUrl: 'https://sketchfab.com/neshallads',
+    url: 'https://sketchfab.com/3d-models/human-kidney-e1476ceb1e3b4412af5418eee9c5ed08',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '48.9K',
+    sys: 'organs',
+    desc: 'Realistic kidney showing renal hilum, renal artery/vein, and ureter attachment.'
+  },
+  {
+    uid: 'f7b30e11b5df445fbdfe0e262e777c85',
+    category: 'organs',
+    title: 'Human Pancreas Cross Section',
+    short: 'Pancreas',
+    author: 'arloopa',
+    authorUrl: 'https://sketchfab.com/arloopa',
+    url: 'https://sketchfab.com/3d-models/human-pancreas-cross-section-f7b30e11b5df445fbdfe0e262e777c85',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '55.8K',
+    sys: 'organs',
+    desc: 'Cutaway pancreas revealing main pancreatic duct, acinar lobules, and islet regions.'
+  },
+  {
+    uid: 'f78ce703805f49d3b732e37be5b93188',
+    category: 'organs',
+    title: 'Human Digestive System',
+    short: 'Digestive Tract',
+    author: '7D production',
+    authorUrl: 'https://sketchfab.com/7D_Production',
+    url: 'https://sketchfab.com/3d-models/digestive-system-f78ce703805f49d3b732e37be5b93188',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '19K',
+    sys: 'organs',
+    desc: 'Fast-loading gastrointestinal tract showing stomach, small intestine, liver, and colon.'
+  },
+  {
+    uid: '4bf3236c8fe2407ea3f494a93b8f5aa2',
+    category: 'organs',
+    title: 'Cross Section of Human Eye',
+    short: 'Eye Section',
+    author: 'Erik Ao',
+    authorUrl: 'https://sketchfab.com/erikao',
+    url: 'https://sketchfab.com/3d-models/cross-section-of-eye-anatomy-4bf3236c8fe2407ea3f494a93b8f5aa2',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '1.2M',
+    sys: 'organs',
+    desc: 'Cutaway eyeball showing cornea, iris, lens, retina, macula, and optic nerve.'
+  },
+  {
+    uid: 'f80bda64666c4b8aaac8f63b7b82a0a0',
+    category: 'organs',
+    title: 'Anatomy of the Inner Ear',
+    short: 'Inner Ear',
+    author: 'University of Dundee',
+    authorUrl: 'https://sketchfab.com/tilt',
+    url: 'https://sketchfab.com/3d-models/anatomy-of-the-inner-ear-f80bda64666c4b8aaac8f63b7b82a0a0',
+    license: 'CC BY-NC-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+    faces: '11.4K',
+    sys: 'nerves',
+    desc: 'Medical education cochlea, semicircular canals, vestibule, and auditory nerve.'
+  },
+
+  // ---- TISSUES & MICRO-ANATOMY ----
+  {
+    uid: '2e28bcb97e0148eda7665c45b0131a39',
+    category: 'tissues',
+    title: 'Skin Cross Section (Tissue Layers)',
+    short: 'Skin Tissue',
+    author: 'iqcenter',
+    authorUrl: 'https://sketchfab.com/iqcenter',
+    url: 'https://sketchfab.com/3d-models/skin-cross-section-model-2e28bcb97e0148eda7665c45b0131a39',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '1.6M',
+    sys: 'skin',
+    desc: 'Histological dermis, epidermis, hypodermis, hair follicles, sweat glands, and vessels.'
+  },
+  {
+    uid: 'cb418d1b3f234f04bd3e17075970b222',
+    category: 'tissues',
+    title: 'Epithelium of the Trachea',
+    short: 'Trachea Tissue',
+    author: 'Sieben Medical Art',
+    authorUrl: 'https://sketchfab.com/siebenmedicalart',
+    url: 'https://sketchfab.com/3d-models/epithelium-of-the-trachea-cb418d1b3f234f04bd3e17075970b222',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '987K',
+    sys: 'organs',
+    desc: 'High-detail pseudostratified ciliated columnar epithelium with goblet mucus cells.'
+  },
+  {
+    uid: '37437a8fe99f48eda1bc8dd26aa80e02',
+    category: 'tissues',
+    title: 'Epithelium of the Colon',
+    short: 'Colon Tissue',
+    author: 'Sieben Medical Art',
+    authorUrl: 'https://sketchfab.com/siebenmedicalart',
+    url: 'https://sketchfab.com/3d-models/epithelium-of-the-colon-reduced-file-size-37437a8fe99f48eda1bc8dd26aa80e02',
+    license: 'CC BY-NC-ND 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc-nd/4.0/',
+    faces: '310K',
+    sys: 'organs',
+    desc: 'Crypts of Lieberkühn intestinal mucosa histology packed with absorptive & goblet cells.'
+  },
+  {
+    uid: 'd3b554d33c3d4008a1fbbd12927fc2d1',
+    category: 'tissues',
+    title: 'Epidermis Epithelial Histology',
+    short: 'Epidermis',
+    author: 'Sieben Medical Art',
+    authorUrl: 'https://sketchfab.com/siebenmedicalart',
+    url: 'https://sketchfab.com/3d-models/epithelium-of-the-skin-the-epidermis-d3b554d33c3d4008a1fbbd12927fc2d1',
+    license: 'CC BY-NC-ND 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc-nd/4.0/',
+    faces: '1.3M',
+    sys: 'skin',
+    desc: 'Stratified squamous keratinized skin tissue displaying basal to corneum cell layers.'
+  },
+  {
+    uid: 'da6df55ddab040ff993742de56f6892f',
+    category: 'tissues',
+    title: 'The Nephron: Renal Corpuscle & PCT',
+    short: 'Nephron',
+    author: 'iqcenter',
+    authorUrl: 'https://sketchfab.com/iqcenter',
+    url: 'https://sketchfab.com/3d-models/the-nephron-renal-corpuscle-and-pct-da6df55ddab040ff993742de56f6892f',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '169K',
+    sys: 'organs',
+    desc: 'Microscopic kidney filtration unit: glomerulus, Bowman’s capsule, and proximal tubule.'
+  },
+  {
+    uid: '900a320bdc6244bd8f6b761441031ae9',
+    category: 'tissues',
+    title: 'Long Bone Internal Tissue Structure',
+    short: 'Bone Tissue',
+    author: 'iqcenter',
+    authorUrl: 'https://sketchfab.com/iqcenter',
+    url: 'https://sketchfab.com/3d-models/long-bone-900a320bdc6244bd8f6b761441031ae9',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '253K',
+    sys: 'skeleton',
+    desc: 'Cutaway compact cortical bone, spongy trabecular tissue, and marrow cavity.'
+  },
+  {
+    uid: 'f314c85abb6a481592ffa5dd973ca0c0',
+    category: 'tissues',
+    title: 'Cardiac Conduction System',
+    short: 'Heart Wiring',
+    author: 'E-learning UMCG',
+    authorUrl: 'https://sketchfab.com/eLearningUMCG',
+    url: 'https://sketchfab.com/3d-models/cardiac-conduction-system-f314c85abb6a481592ffa5dd973ca0c0',
+    license: 'CC BY-NC-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+    faces: '138K',
+    sys: 'vessels',
+    desc: 'Specialized electrical nodal tissue: SA node, AV node, Bundle of His & Purkinje fibers.'
+  },
+
+  // ---- CELLS & MOLECULES ----
+  {
+    uid: 'e769645f40fc47c38b89bcfc6b8b4d44',
+    category: 'cells',
+    title: 'Human Eukaryotic Cell & Organelles',
+    short: 'Human Cell',
+    author: 'E-learning UMCG',
+    authorUrl: 'https://sketchfab.com/eLearningUMCG',
+    url: 'https://sketchfab.com/3d-models/human-eukaryotic-cell-and-its-main-components-e769645f40fc47c38b89bcfc6b8b4d44',
+    license: 'CC BY-NC-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+    faces: '208K',
+    sys: 'organs',
+    desc: 'Detailed human cell with nucleus, rough/smooth ER, Golgi apparatus, lysosomes & mitochondria.'
+  },
+  {
+    uid: 'c94476d329a2414ca4f462f93db2179d',
+    category: 'cells',
+    title: 'Human Neuron (Nerve Cell)',
+    short: 'Neuron Cell',
+    author: 'niteshyadav32',
+    authorUrl: 'https://sketchfab.com/niteshyadav32',
+    url: 'https://sketchfab.com/3d-models/stylized-human-neuron-cell-3d-model-c94476d329a2414ca4f462f93db2179d',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '189K',
+    sys: 'nerves',
+    desc: 'Multipolar nerve cell displaying dendrites, soma, myelinated axon, and synaptic terminals.'
+  },
+  {
+    uid: '16e33d3b0be74b4c800cb7601fb51dd2',
+    category: 'cells',
+    title: 'Cardiac Muscle Cell (Cardiomyocyte)',
+    short: 'Heart Cell',
+    author: '_Bonehead14',
+    authorUrl: 'https://sketchfab.com/_Bonehead14',
+    url: 'https://sketchfab.com/3d-models/cardiac-muscle-cell-anatomy-16e33d3b0be74b4c800cb7601fb51dd2',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '51.5K',
+    sys: 'vessels',
+    desc: 'Branched striated heart muscle cell with intercalated discs and mitochondria.'
+  },
+  {
+    uid: '657f7b34ab2e43878c4f366e3e940ebd',
+    category: 'cells',
+    title: 'Red Blood Cells (Erythrocytes)',
+    short: 'Red Blood Cells',
+    author: '_Bonehead14',
+    authorUrl: 'https://sketchfab.com/_Bonehead14',
+    url: 'https://sketchfab.com/3d-models/red-blood-cells-erythrocytes-657f7b34ab2e43878c4f366e3e940ebd',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '3.6K',
+    sys: 'vessels',
+    desc: 'Biconcave oxygen-carrying erythrocytes designed for high surface-area gas exchange.'
+  },
+  {
+    uid: '3ae309d331a049918b5788718ee58f35',
+    category: 'cells',
+    title: 'Components of Blood',
+    short: 'Blood Cells',
+    author: 'arloopa',
+    authorUrl: 'https://sketchfab.com/arloopa',
+    url: 'https://sketchfab.com/3d-models/components-of-blood-3ae309d331a049918b5788718ee58f35',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '78.4K',
+    sys: 'vessels',
+    desc: 'Interactive vessel slice showing red blood cells, white blood cells, and platelets.'
+  },
+  {
+    uid: '1aa1ce1930f54580b83d4b47f9d405c0',
+    category: 'cells',
+    title: 'Macrophage (Immune Cell)',
+    short: 'Macrophage',
+    author: 'andrewfrueh',
+    authorUrl: 'https://sketchfab.com/andrewfrueh',
+    url: 'https://sketchfab.com/3d-models/macrophage-1aa1ce1930f54580b83d4b47f9d405c0',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '24K',
+    sys: 'organs',
+    desc: 'Phagocytic white blood cell that engulfs pathogens and presents antigens to T cells.'
+  },
+  {
+    uid: '3e1a48d279894cb0af63b28e99e8b62c',
+    category: 'cells',
+    title: 'Mitochondrion Cross-Section',
+    short: 'Mitochondrion',
+    author: 'NaraXR',
+    authorUrl: 'https://sketchfab.com/naratech',
+    url: 'https://sketchfab.com/3d-models/mitochondrion-cross-section-wip-3e1a48d279894cb0af63b28e99e8b62c',
+    license: 'CC BY-NC 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-nc/4.0/',
+    faces: '279K',
+    sys: 'organs',
+    desc: 'Cellular powerhouse organelle revealing outer membrane, folded cristae, and ATP matrix.'
+  },
+  {
+    uid: '70169635dec246a6af4db09f2abf68f6',
+    category: 'cells',
+    title: 'Human Hemoglobin Molecule',
+    short: 'Hemoglobin',
+    author: 'S.Duce',
+    authorUrl: 'https://sketchfab.com/sduce',
+    url: 'https://sketchfab.com/3d-models/human-hemoglobin-molecular-structure-70169635dec246a6af4db09f2abf68f6',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '227K',
+    sys: 'vessels',
+    desc: 'Quaternary protein tetramer with iron-containing heme groups that bind O₂ in lungs.'
+  },
+  {
+    uid: '60e95170b37549e3b45ee490b74bb112',
+    category: 'cells',
+    title: 'DNA Double Helix',
+    short: 'DNA Helix',
+    author: 'Holoxica',
+    authorUrl: 'https://sketchfab.com/holoxica',
+    url: 'https://sketchfab.com/3d-models/dna-60e95170b37549e3b45ee490b74bb112',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    faces: '408K',
+    sys: 'organs',
+    desc: 'Molecular double-helix genetic blueprint encoding every human protein and cell function.'
+  }
+];
+
+/* ===================== LIVE ANIMATED HUMAN BODY PROCESSES ===================== */
+const BODY_PROCESSES = [
+  {
+    id: 'circulation',
+    title: 'Blood Flow & Circulation',
+    short: 'Blood Flow',
+    color: '#ff334b',
+    camera: 'full',
+    layers: { organs: true, vessels: true, nerves: false, skeleton: true, muscles: false, skin: false },
+    skeletonXray: true,
+    summary: 'Follow oxygenated blood (red) pumped by the left ventricle out through the aorta to the brain, arms, organs, and legs, and deoxygenated blood (blue) returning via veins to the lungs for re-oxygenation.',
+    cellular: 'Red blood cells packed with hemoglobin bind O₂ across thin pulmonary capillary membranes and release it inside metabolically active tissue capillaries.',
+    organs: ['Heart', 'Aorta', 'Venae Cavae', 'Pulmonary Vessels', 'Capillary Beds', 'Lungs'],
+    disorders: [
+      'Atherosclerosis narrows arteries and reduces blood delivery.',
+      'Deep Vein Thrombosis (DVT) blocks venous return and can trigger pulmonary embolism.',
+      'Heart failure weakens forward ejection pressure.'
+    ],
+    stages: [
+      { title: '1. Venous Return', cam: 'thorax', keys: ['vena_cava_superior', 'vena_cava_inferior', 'heart'], text: 'Deoxygenated blue blood returns via SVC & IVC into the right atrium and right ventricle.' },
+      { title: '2. Lung Gas Exchange', cam: 'thorax', keys: ['pulmonary_vessels', 'lung_l', 'lung_r'], text: 'Right ventricle pumps blood to both lungs where CO₂ exits and fresh O₂ binds hemoglobin.' },
+      { title: '3. Systemic Ejection', cam: 'thorax', keys: ['heart', 'aorta'], text: 'Thick left ventricle ejects bright-red oxygenated blood into the aortic arch at ~120 mmHg.' },
+      { title: '4. Whole-Body Delivery', cam: 'full', keys: ['aorta'], text: 'Arteries carry O₂ and glucose to the brain, organs, arms, and legs before veins return blood.' }
+    ]
+  },
+  {
+    id: 'breathing',
+    title: 'Breathing & Gas Exchange',
+    short: 'Breathing',
+    color: '#38bdf8',
+    camera: 'thorax',
+    layers: { organs: true, vessels: true, nerves: false, skeleton: true, muscles: false, skin: false },
+    skeletonXray: true,
+    summary: 'Watch O₂-rich air (cyan) flow down the trachea and bronchi into both lungs during inhalation, then CO₂ waste gas (violet-amber) exit upward during passive exhalation.',
+    cellular: 'Across ~300–500 million alveoli, O₂ diffuses passively down its partial-pressure gradient into capillary hemoglobin while CO₂ moves out to regulate blood pH.',
+    organs: ['Trachea', 'Bronchi', 'Right & Left Lungs', 'Diaphragm', 'Ribcage', 'Alveoli'],
+    disorders: [
+      'Asthma constricts bronchial smooth muscle, restricting airflow.',
+      'Pneumonia fills alveoli with inflammatory fluid, reducing O₂ diffusion.',
+      'COPD destroys alveolar elastic recoil, trapping CO₂.'
+    ],
+    stages: [
+      { title: '1. Inhalation', cam: 'head', keys: ['trachea', 'bronchi'], text: 'Diaphragm contracts downward; negative pressure pulls cyan O₂ air down the trachea.' },
+      { title: '2. Bronchial Distribution', cam: 'thorax', keys: ['bronchi', 'lung_l', 'lung_r'], text: 'Air splits at the carina into 23 branching generations reaching both lungs.' },
+      { title: '3. Alveolar Diffusion', cam: 'thorax', keys: ['lung_l', 'lung_r', 'pulmonary_vessels'], text: 'O₂ enters pulmonary capillaries while CO₂ leaves blood across 0.5-µm membranes.' },
+      { title: '4. Exhalation', cam: 'thorax', keys: ['lung_l', 'lung_r', 'trachea'], text: 'Diaphragm relaxes; elastic lung recoil pushes CO₂-rich violet gas back out.' }
+    ]
+  },
+  {
+    id: 'digestion',
+    title: 'Digestion & Absorption',
+    short: 'Digestion',
+    color: '#f59e0b',
+    camera: 'abdomen',
+    layers: { organs: true, vessels: false, nerves: false, skeleton: true, muscles: false, skin: false },
+    skeletonXray: true,
+    summary: 'Track a meal (gold-amber) traveling from mouth and esophagus into the stomach, getting mixed with liver bile and pancreatic enzymes, absorbing green nutrients across the small intestine, and reclaiming water in the colon.',
+    cellular: 'Enterocytes lining intestinal villi use active transport and microvilli enzymes to absorb glucose, amino acids, fatty acids, vitamins, and electrolytes into portal blood.',
+    organs: ['Esophagus', 'Stomach', 'Liver & Gallbladder', 'Pancreas', 'Small Intestine', 'Colon'],
+    disorders: [
+      'GERD causes acid reflux back into the esophagus.',
+      'Celiac disease flattens intestinal villi, causing malabsorption.',
+      'Gallstones or pancreatitis disrupt fat & enzyme breakdown.'
+    ],
+    stages: [
+      { title: '1. Ingestion & Esophagus', cam: 'head', keys: ['esophagus', 'trachea'], text: 'Swallowed food bolus moves downward by coordinated smooth-muscle peristalsis.' },
+      { title: '2. Stomach Churning', cam: 'abdomen', keys: ['stomach'], text: 'Hydrochloric acid (pH ~1.5) and pepsin liquefy food into acidic chyme.' },
+      { title: '3. Bile & Enzymes', cam: 'abdomen', keys: ['liver', 'gallbladder', 'pancreas'], text: 'Liver/gallbladder release bile for fats; pancreas adds amylase, lipase & bicarbonate.' },
+      { title: '4. Nutrient Absorption', cam: 'abdomen', keys: ['small_intestine'], text: 'Over 6 m of villi absorb ~90% of nutrients (emerald particles) into portal blood.' },
+      { title: '5. Water Recovery', cam: 'abdomen', keys: ['colon'], text: 'Large intestine reabsorbs ~1.5 L/day water & Vitamin K via gut microbiome.' }
+    ]
+  },
+  {
+    id: 'nerves',
+    title: 'Nerve Impulses & Reflex Arc',
+    short: 'Nerve Signals',
+    color: '#c2f03c',
+    camera: 'full',
+    layers: { organs: true, vessels: false, nerves: true, skeleton: true, muscles: false, skin: false },
+    skeletonXray: true,
+    summary: 'See electric-lime motor action potentials fire rapidly from the brain down the spinal cord and out to the arms and legs, while cyan sensory signals race back up to the cortex.',
+    cellular: 'Voltage-gated Na⁺/K⁺ ion channels trigger all-or-none depolarization waves jumping across myelin nodes of Ranvier at up to 120 m/s.',
+    organs: ['Cerebrum', 'Cerebellum', 'Brainstem', 'Spinal Cord', 'Peripheral Nerves'],
+    disorders: [
+      'Stroke interrupts cortical blood flow, halting downstream motor signals.',
+      'Multiple sclerosis strips myelin, slowing impulse speed.',
+      'Peripheral neuropathy causes numbness, tingling, or burning pain.'
+    ],
+    stages: [
+      { title: '1. Cortical Command', cam: 'head', keys: ['brain', 'cerebellum'], text: 'Motor cortex plans movement and fires synchronized action potentials.' },
+      { title: '2. Brainstem Relay', cam: 'head', keys: ['brainstem'], text: 'Signals cross over at the medullary pyramids to control opposite-side limbs.' },
+      { title: '3. Spinal Conduit', cam: 'thorax', keys: ['spinal_cord'], text: 'High-speed lime pulses descend spinal tracts and trigger instant reflex arcs.' },
+      { title: '4. Sensory Feedback', cam: 'full', keys: ['spinal_cord', 'brain'], text: 'Cyan touch, pain, and position feedback ascends back to keep balance smooth.' }
+    ]
+  },
+  {
+    id: 'renal',
+    title: 'Kidney Filtration & Urine Flow',
+    short: 'Filtration',
+    color: '#10b981',
+    camera: 'abdomen',
+    layers: { organs: true, vessels: true, nerves: false, skeleton: true, muscles: false, skin: false },
+    skeletonXray: true,
+    summary: 'Observe blood plasma entering both kidneys for filtration, excess fluid and metabolic wastes (gold-emerald) draining down both ureters, and storing inside the urinary bladder.',
+    cellular: 'Each kidney holds ~1 million nephrons whose glomerular membranes filter 180 L/day of plasma while selectively reabsorbing 99% of water, glucose, and essential ions.',
+    organs: ['Right & Left Kidneys', 'Renal Arteries', 'Ureters', 'Urinary Bladder'],
+    disorders: [
+      'Kidney stones obstruct ureters causing acute flank-to-groin pain.',
+      'Chronic kidney disease (CKD) gradually reduces glomerular filtration.',
+      'Urinary tract infections inflame bladder or kidney tubules.'
+    ],
+    stages: [
+      { title: '1. Renal Inflow', cam: 'abdomen', keys: ['aorta', 'kidney_l', 'kidney_r'], text: 'Both kidneys receive ~20–25% of cardiac output continuously.' },
+      { title: '2. Nephron Filtration', cam: 'abdomen', keys: ['kidney_l', 'kidney_r'], text: 'Glomeruli filter urea, creatinine & excess ions while conserving proteins.' },
+      { title: '3. Ureter Transport', cam: 'abdomen', keys: ['ureter_l', 'ureter_r'], text: 'Peristaltic waves push amber-gold urine droplets down both ureters.' },
+      { title: '4. Bladder Storage', cam: 'pelvis', keys: ['bladder'], text: 'Stretchable detrusor wall stores ~400–500 mL until voluntary emptying.' }
+    ]
+  },
+  {
+    id: 'immune',
+    title: 'Immune Defense & Lymph Flow',
+    short: 'Immune Flow',
+    color: '#a78bfa',
+    camera: 'thorax',
+    layers: { organs: true, vessels: true, nerves: false, skeleton: true, muscles: false, skin: false },
+    skeletonXray: true,
+    summary: 'Follow patrolling white blood cells (violet-cyan) circulating through the heart, vessels, thymus, and spleen to detect microbes, neutralize pathogens, and maintain memory immunity.',
+    cellular: 'Neutrophils and macrophages engulf bacteria via phagocytosis while T-cells (matured in thymus) and B-cells (producing antibodies) orchestrate targeted clearance.',
+    organs: ['Spleen', 'Thymus', 'Bone Marrow', 'Blood Vessels', 'Lymphatic Nodes'],
+    disorders: [
+      'Immunodeficiency raises susceptibility to opportunistic infections.',
+      'Autoimmune disease causes immune cells to attack healthy self tissues.',
+      'Sepsis is an overwhelming systemic inflammatory response.'
+    ],
+    stages: [
+      { title: '1. Surveillance Patrol', cam: 'full', keys: ['vena_cava_superior', 'aorta'], text: 'Leukocytes continuously patrol arteries and veins scanning for foreign antigens.' },
+      { title: '2. Thymus T-Cell Training', cam: 'thorax', keys: ['thymus'], text: 'T lymphocytes mature and learn to distinguish self tissues from threats.' },
+      { title: '3. Spleen Filtration', cam: 'abdomen', keys: ['spleen'], text: 'Spleen traps encapsulated bacteria and activates antibody-producing B-cells.' },
+      { title: '4. Systemic Response', cam: 'thorax', keys: ['heart', 'spleen', 'thymus'], text: 'Activated immune cells and antibodies deploy rapidly to clear infection.' }
+    ]
   }
 ];
 
@@ -1680,6 +2262,12 @@ const state = {
   skeletonXray: false, // SOLID crisp ivory bone framing organs
   physiologyPlaying: true,
   bpm: 72,
+  respRate: 16,
+  activeProcess: null, // null | 'circulation' | 'breathing' | 'digestion' | 'nerves' | 'renal' | 'immune'
+  processStage: 0,
+  processSpeed: 1.0,
+  infoMode: 'organ', // 'organ' | 'process' | 'processPicker'
+  sfCategory: 'all', // 'all' | 'systems' | 'organs' | 'tissues' | 'cells'
   cameraCmd: { type: 'torso', seq: 0 },
   activeRegion: 'full',
   treeByRegion: true,
@@ -1728,7 +2316,8 @@ fetch(MODEL_URLS.catalog)
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', group: 'Core' },
   { id: 'explorer', label: 'Explore Human Body', group: '3D Studio', pill: 'R3F' },
-  { id: 'sketchfab', label: 'Sketchfab 3D Library', group: '3D Studio', pill: 'LIVE' },
+  { id: 'processes', label: 'Body Processes', group: '3D Studio', pill: 'SIM' },
+  { id: 'sketchfab', label: 'Sketchfab Organs & Cells', group: '3D Studio', pill: `${SKETCHFAB_MODELS.length}` },
   { id: 'systems', label: 'Organ Systems', group: '3D Studio' },
   { id: 'organs', label: 'Individual Organs', group: '3D Studio' },
   { id: 'sys_organs', label: 'Internal Organs', group: 'Layers', layer: 'organs' },
@@ -1772,8 +2361,12 @@ window.navigate = function(routeId, preserveLayers = false) {
     if (!preserveLayers) state.viewerEngine = 'r3f';
   }
   if (navDef && navDef.layer) {
+    state.activeProcess = null;
+    state.infoMode = 'organ';
     focusSingleLayer(navDef.layer);
   } else if (routeId === 'explorer' && !preserveLayers) {
+    state.activeProcess = null;
+    state.infoMode = 'organ';
     state.layers = { organs: true, vessels: true, nerves: true, skeleton: true, muscles: false, skin: false };
     state.skinXray = true;
     state.skeletonXray = false;
@@ -1879,6 +2472,7 @@ function focusStructure(key) {
   state.isolatedKey = null;
   state.customGlbUrl = null;
   state.viewerEngine = 'r3f';
+  state.infoMode = 'organ';
   state.infoOpen = true;
   state.treeOpen = false;
   state.cameraCmd = { type: 'focus', key, seq: state.cameraCmd.seq + 1 };
@@ -2246,36 +2840,55 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
 
     // Subtle real-time physiological heartbeat & arterial pulse simulation
     if (loaded && !loaded.isCustom && state.physiologyPlaying) {
-      simTimeRef.current += dt;
+      simTimeRef.current += dt * (state.activeProcess ? state.processSpeed : 1.0);
       const t = simTimeRef.current;
       const beat = Math.pow(Math.max(0, Math.sin(t * (state.bpm / 60) * Math.PI * 2)), 4);
-      const breath = Math.sin(t * 0.24 * Math.PI * 2);
+      const breath = Math.sin(t * (state.respRate / 60) * Math.PI * 2);
+
+      // Highlight active process stage organs dramatically
+      const procDef = state.activeProcess ? BODY_PROCESSES.find(p => p.id === state.activeProcess) : null;
+      const stageKeys = procDef && procDef.stages[state.processStage] ? new Set(procDef.stages[state.processStage].keys) : null;
+      if (stageKeys && procDef) {
+        const sc = new THREE.Color(procDef.color);
+        const pulse = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4.5));
+        stageKeys.forEach(k => {
+          const ms = loaded.meshMap[k];
+          if (ms) {
+            ms.forEach(m => {
+              if (state.selectedKey !== k && state.hoveredKey !== k) {
+                m.material.emissive.copy(sc);
+                m.material.emissiveIntensity = pulse;
+              }
+            });
+          }
+        });
+      }
 
       const heartMeshes = loaded.meshMap['heart'];
-      if (heartMeshes) {
+      if (heartMeshes && (!stageKeys || !stageKeys.has('heart'))) {
         heartMeshes.forEach(m => {
           if (state.selectedKey !== 'heart' && state.hoveredKey !== 'heart') {
-            m.material.emissive.setRGB(0.22 * beat, 0.02 * beat, 0.03 * beat);
+            m.material.emissive.setRGB(0.28 * beat, 0.02 * beat, 0.03 * beat);
             m.material.emissiveIntensity = 1;
           }
         });
       }
       const aortaMeshes = loaded.meshMap['aorta'];
-      if (aortaMeshes) {
+      if (aortaMeshes && (!stageKeys || !stageKeys.has('aorta'))) {
         aortaMeshes.forEach(m => {
           if (state.selectedKey !== 'aorta' && state.hoveredKey !== 'aorta') {
-            m.material.emissive.setRGB(0.18 * beat, 0.01 * beat, 0.01 * beat);
+            m.material.emissive.setRGB(0.20 * beat, 0.01 * beat, 0.01 * beat);
             m.material.emissiveIntensity = 1;
           }
         });
       }
       for (const lk of ['lung_l', 'lung_r']) {
         const lm = loaded.meshMap[lk];
-        if (lm) {
+        if (lm && (!stageKeys || !stageKeys.has(lk))) {
           lm.forEach(m => {
             if (state.selectedKey !== lk && state.hoveredKey !== lk) {
-              const glow = Math.max(0, breath) * 0.06;
-              m.material.emissive.setRGB(glow, glow * 0.45, glow * 0.55);
+              const glow = Math.max(0, breath) * (state.activeProcess === 'breathing' ? 0.24 : 0.06);
+              m.material.emissive.setRGB(glow * 0.45, glow * 0.85, glow);
               m.material.emissiveIntensity = 1;
             }
           });
@@ -2321,6 +2934,7 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
       const key = resolveStructureNode(e.object);
       if (!key || key === 'skin') return;
       state.selectedKey = key;
+      state.infoMode = 'organ';
       state.infoOpen = true;
       state.treeOpen = false;
       updateInfoPane();
@@ -2329,6 +2943,157 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
       emitState();
     }
   });
+}
+
+/* ===================== LIVE 3D PROCESS PARTICLE & SPLINE OVERLAY ===================== */
+function getProcessSplines(processId, sex) {
+  const s = sex === 'female' ? 0.925 : 1.0;
+  const V = (x, y, z) => new THREE.Vector3(x, y * s, z);
+  const specs = [];
+
+  if (processId === 'circulation') {
+    // Oxygenated arterial crimson streams from left ventricle -> whole body
+    specs.push(
+      { color: 0xff2a48, count: 6, speed: 0.42, size: 0.013, pts: [V(0.025, 1.26, 0.04), V(0.01, 1.36, 0.02), V(-0.02, 1.47, 0.015), V(-0.03, 1.59, 0.01)] },
+      { color: 0xff2a48, count: 6, speed: 0.42, size: 0.013, pts: [V(0.025, 1.26, 0.04), V(0.02, 1.36, 0.02), V(0.03, 1.47, 0.015), V(0.03, 1.59, 0.01)] },
+      { color: 0xff2a48, count: 10, speed: 0.36, size: 0.014, pts: [V(0.025, 1.26, 0.04), V(0.01, 1.34, 0.01), V(0.0, 1.15, -0.02), V(-0.04, 0.88, 0.0), V(-0.085, 0.48, 0.01), V(-0.09, 0.09, 0.03)] },
+      { color: 0xff2a48, count: 10, speed: 0.36, size: 0.014, pts: [V(0.025, 1.26, 0.04), V(0.01, 1.34, 0.01), V(0.0, 1.15, -0.02), V(0.04, 0.88, 0.0), V(0.085, 0.48, 0.01), V(0.09, 0.09, 0.03)] },
+      { color: 0xff2a48, count: 7, speed: 0.38, size: 0.012, pts: [V(0.02, 1.33, 0.02), V(-0.15, 1.39, 0.0), V(-0.22, 1.15, 0.01), V(-0.26, 0.89, 0.02)] },
+      { color: 0xff2a48, count: 7, speed: 0.38, size: 0.012, pts: [V(0.02, 1.33, 0.02), V(0.15, 1.39, 0.0), V(0.22, 1.15, 0.01), V(0.26, 0.89, 0.02)] },
+      // Deoxygenated venous cobalt return streams -> right atrium
+      { color: 0x2563eb, count: 9, speed: 0.32, size: 0.013, pts: [V(-0.105, 0.09, 0.02), V(-0.10, 0.48, 0.0), V(-0.055, 0.88, 0.01), V(-0.025, 1.10, 0.02), V(-0.015, 1.26, 0.05)] },
+      { color: 0x2563eb, count: 9, speed: 0.32, size: 0.013, pts: [V(0.105, 0.09, 0.02), V(0.10, 0.48, 0.0), V(0.055, 0.88, 0.01), V(-0.02, 1.10, 0.02), V(-0.015, 1.26, 0.05)] },
+      { color: 0x2563eb, count: 5, speed: 0.36, size: 0.012, pts: [V(-0.04, 1.56, 0.0), V(-0.035, 1.44, 0.01), V(-0.02, 1.32, 0.04), V(-0.01, 1.26, 0.05)] },
+      // Pulmonary gas-exchange loops
+      { color: 0xa855f7, count: 5, speed: 0.55, size: 0.013, pts: [V(0.0, 1.28, 0.05), V(-0.08, 1.32, 0.02), V(-0.09, 1.24, 0.02), V(0.025, 1.26, 0.04)] },
+      { color: 0xa855f7, count: 5, speed: 0.55, size: 0.013, pts: [V(0.0, 1.28, 0.05), V(0.08, 1.32, 0.02), V(0.09, 1.24, 0.02), V(0.025, 1.26, 0.04)] }
+    );
+  } else if (processId === 'breathing') {
+    // Cyan O2 inhalation -> bronchi -> lungs
+    specs.push(
+      { color: 0x22d3ee, count: 7, speed: 0.38, size: 0.014, pts: [V(0.0, 1.54, 0.09), V(0.0, 1.45, 0.035), V(0.0, 1.36, 0.02), V(-0.06, 1.30, 0.02), V(-0.095, 1.23, 0.01)] },
+      { color: 0x22d3ee, count: 7, speed: 0.38, size: 0.014, pts: [V(0.0, 1.54, 0.09), V(0.0, 1.45, 0.035), V(0.0, 1.36, 0.02), V(0.06, 1.30, 0.02), V(0.095, 1.23, 0.01)] },
+      // Violet-rose CO2 exhalation back up
+      { color: 0xf472b6, count: 6, speed: 0.34, size: 0.013, pts: [V(-0.085, 1.21, 0.03), V(-0.05, 1.29, 0.03), V(0.008, 1.37, 0.028), V(0.008, 1.46, 0.045), V(0.0, 1.55, 0.10)] },
+      { color: 0xf472b6, count: 6, speed: 0.34, size: 0.013, pts: [V(0.085, 1.21, 0.03), V(0.05, 1.29, 0.03), V(-0.008, 1.37, 0.028), V(-0.008, 1.46, 0.045), V(0.0, 1.55, 0.10)] }
+    );
+  } else if (processId === 'digestion') {
+    // Golden food bolus -> stomach -> small intestine -> colon
+    specs.push(
+      { color: 0xfbbf24, count: 16, speed: 0.18, size: 0.016, pts: [
+        V(0.0, 1.50, 0.07), V(0.0, 1.38, -0.005), V(0.0, 1.20, -0.005),
+        V(0.045, 1.12, 0.04), V(0.07, 1.07, 0.045), V(0.015, 1.04, 0.02),
+        V(-0.04, 0.99, 0.05), V(0.05, 0.97, 0.05), V(-0.03, 0.93, 0.05), V(0.04, 0.91, 0.045),
+        V(-0.085, 0.91, 0.03), V(-0.085, 1.04, 0.035), V(0.0, 1.06, 0.055),
+        V(0.085, 1.04, 0.035), V(0.085, 0.91, 0.03), V(0.02, 0.85, 0.0), V(0.0, 0.81, -0.01)
+      ] },
+      // Liver bile & pancreatic enzyme green pulses
+      { color: 0x22c55e, count: 5, speed: 0.35, size: 0.012, pts: [V(-0.08, 1.14, 0.05), V(-0.045, 1.09, 0.04), V(0.0, 1.04, 0.025)] },
+      { color: 0x34d399, count: 6, speed: 0.30, size: 0.011, pts: [V(0.02, 0.96, 0.055), V(-0.01, 1.05, 0.035), V(-0.07, 1.14, 0.045)] }
+    );
+  } else if (processId === 'nerves') {
+    // Electric-lime motor action potentials downward
+    specs.push(
+      { color: 0xc2f03c, count: 8, speed: 0.58, size: 0.013, pts: [V(0.0, 1.60, 0.01), V(0.0, 1.48, -0.02), V(0.0, 1.24, -0.04), V(0.0, 0.92, -0.035), V(-0.08, 0.52, -0.01), V(-0.09, 0.08, 0.01)] },
+      { color: 0xc2f03c, count: 8, speed: 0.58, size: 0.013, pts: [V(0.0, 1.60, 0.01), V(0.0, 1.48, -0.02), V(0.0, 1.24, -0.04), V(0.0, 0.92, -0.035), V(0.08, 0.52, -0.01), V(0.09, 0.08, 0.01)] },
+      { color: 0xc2f03c, count: 6, speed: 0.65, size: 0.012, pts: [V(0.0, 1.40, -0.02), V(-0.15, 1.38, -0.01), V(-0.22, 1.14, 0.0), V(-0.26, 0.88, 0.01)] },
+      { color: 0xc2f03c, count: 6, speed: 0.65, size: 0.012, pts: [V(0.0, 1.40, -0.02), V(0.15, 1.38, -0.01), V(0.22, 1.14, 0.0), V(0.26, 0.88, 0.01)] },
+      // Ascending cyan sensory return
+      { color: 0x38bdf8, count: 7, speed: 0.54, size: 0.011, pts: [V(0.27, 0.89, 0.02), V(0.16, 1.37, 0.0), V(0.01, 1.48, -0.01), V(0.02, 1.60, 0.02)] },
+      { color: 0x38bdf8, count: 8, speed: 0.54, size: 0.011, pts: [V(-0.10, 0.09, 0.02), V(-0.08, 0.55, 0.0), V(-0.01, 0.95, -0.03), V(-0.01, 1.48, -0.015), V(-0.02, 1.60, 0.02)] }
+    );
+  } else if (processId === 'renal') {
+    // Crimson blood in -> kidneys -> gold urine down ureters -> bladder
+    specs.push(
+      { color: 0xff3b5c, count: 5, speed: 0.42, size: 0.013, pts: [V(0.0, 1.18, 0.0), V(-0.02, 1.07, -0.01), V(-0.068, 1.06, -0.02)] },
+      { color: 0xff3b5c, count: 5, speed: 0.42, size: 0.013, pts: [V(0.0, 1.18, 0.0), V(0.02, 1.09, -0.01), V(0.068, 1.08, -0.02)] },
+      { color: 0xfacc15, count: 6, speed: 0.28, size: 0.014, pts: [V(-0.065, 1.04, -0.01), V(-0.055, 0.94, 0.0), V(-0.025, 0.86, 0.03), V(0.0, 0.84, 0.045)] },
+      { color: 0xfacc15, count: 6, speed: 0.28, size: 0.014, pts: [V(0.065, 1.06, -0.01), V(0.055, 0.95, 0.0), V(0.025, 0.86, 0.03), V(0.0, 0.84, 0.045)] }
+    );
+  } else if (processId === 'immune') {
+    // Violet-cyan leukocyte surveillance loops via thymus, spleen & systemic vessels
+    specs.push(
+      { color: 0xa78bfa, count: 8, speed: 0.28, size: 0.014, pts: [V(0.0, 1.36, 0.04), V(0.095, 1.11, 0.02), V(0.04, 0.92, 0.02), V(-0.04, 0.92, 0.02), V(-0.02, 1.24, 0.04), V(0.0, 1.36, 0.04)] },
+      { color: 0x38bdf8, count: 7, speed: 0.30, size: 0.013, pts: [V(0.0, 1.36, 0.04), V(-0.03, 1.54, 0.02), V(0.03, 1.54, 0.02), V(0.0, 1.36, 0.04)] },
+      { color: 0xa78bfa, count: 9, speed: 0.25, size: 0.013, pts: [V(0.095, 1.11, 0.02), V(0.09, 0.48, 0.01), V(0.09, 0.12, 0.03), V(-0.09, 0.12, 0.03), V(-0.09, 0.48, 0.01), V(0.0, 1.24, 0.03)] }
+    );
+  }
+  return specs;
+}
+
+function ProcessFlowOverlay({ sex }) {
+  const [, forceTick] = useState(0);
+  const timeRef = useRef(0);
+  const meshesRef = useRef([]);
+
+  useEffect(() => {
+    const cb = () => forceTick(t => t + 1);
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  }, []);
+
+  const activeProc = state.activeProcess;
+  const pack = useMemo(() => {
+    if (!activeProc) return null;
+    const specs = getProcessSplines(activeProc, sex);
+    return specs.map(sp => {
+      const curve = new THREE.CatmullRomCurve3(sp.pts);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(24, sp.pts.length * 8), 0.0045, 6, false);
+      const sphereGeo = new THREE.SphereGeometry(sp.size, 10, 10);
+      return { ...sp, curve, tubeGeo, sphereGeo };
+    });
+  }, [activeProc, sex]);
+
+  useEffect(() => {
+    return () => {
+      if (pack) {
+        pack.forEach(p => { p.tubeGeo.dispose(); p.sphereGeo.dispose(); });
+      }
+    };
+  }, [pack]);
+
+  useFrame((_, rawDt) => {
+    if (!pack) return;
+    if (state.physiologyPlaying) {
+      const bpmBoost = state.activeProcess === 'circulation' ? (state.bpm / 72)
+        : state.activeProcess === 'breathing' ? (state.respRate / 16) : 1.0;
+      timeRef.current += Math.min(rawDt, 0.05) * state.processSpeed * bpmBoost;
+    }
+    const t = timeRef.current;
+    let idx = 0;
+    pack.forEach(p => {
+      for (let i = 0; i < p.count; i++) {
+        const m = meshesRef.current[idx++];
+        if (!m) continue;
+        const u = ((t * p.speed + i / p.count) % 1 + 1) % 1;
+        p.curve.getPointAt(u, m.position);
+      }
+    });
+  });
+
+  if (!pack) return null;
+  meshesRef.current = [];
+  let runningIdx = 0;
+
+  return h('group', { name: 'process_flow_overlay' },
+    pack.map((p, pi) =>
+      h(React.Fragment, { key: `sp_${pi}` },
+        h('mesh', { geometry: p.tubeGeo },
+          h('meshBasicMaterial', { color: p.color, transparent: true, opacity: 0.28, depthWrite: false })
+        ),
+        Array.from({ length: p.count }).map((_, i) => {
+          const refIdx = runningIdx++;
+          return h('mesh', {
+            key: `pt_${pi}_${i}`,
+            geometry: p.sphereGeo,
+            ref: (el) => { if (el) meshesRef.current[refIdx] = el; }
+          },
+            h('meshBasicMaterial', { color: p.color })
+          );
+        })
+      )
+    )
+  );
 }
 
 function AnatomyScene({ sex, customGlbUrl }) {
@@ -2349,6 +3114,7 @@ function AnatomyScene({ sex, customGlbUrl }) {
     h(Suspense, { fallback: null },
       h(AnatomyGLBModel, { sex, customGlbUrl, controlsRef })
     ),
+    !customGlbUrl ? h(ProcessFlowOverlay, { sex }) : null,
     h(ContactShadows, { position: [0, 0.002, 0], opacity: 0.5, scale: 3.0, blur: 2.6, far: 2.4, color: '#000000' }),
     h(OrbitControls, {
       ref: controlsRef,
@@ -2483,7 +3249,63 @@ function syncDrawerClasses() {
 }
 
 window.closeInfoDrawer = () => { state.infoOpen = false; syncDrawerClasses(); };
-window.openInfoDrawer = () => { state.infoOpen = true; state.treeOpen = false; updateInfoPane(); syncDrawerClasses(); };
+window.openInfoDrawer = (mode) => {
+  if (mode) state.infoMode = mode;
+  else if (state.viewerEngine === 'sketchfab') state.infoMode = 'organ';
+  else if (state.activeProcess && state.infoMode === 'process') { /* keep process info */ }
+  else state.infoMode = 'organ';
+  state.infoOpen = true;
+  state.treeOpen = false;
+  updateInfoPane();
+  syncDrawerClasses();
+};
+window.openProcessPicker = () => {
+  if (state.viewerEngine !== 'r3f') {
+    state.viewerEngine = 'r3f';
+    state.infoMode = 'processPicker';
+    state.infoOpen = true;
+    state.treeOpen = false;
+    renderViewportMode();
+    updateInfoPane();
+    syncDrawerClasses();
+    return;
+  }
+  state.infoMode = 'processPicker';
+  state.infoOpen = true;
+  state.treeOpen = false;
+  updateInfoPane();
+  renderLeftRail();
+  renderRightRail();
+  syncDrawerClasses();
+};
+window.openProcessDetails = () => {
+  state.infoMode = state.activeProcess ? 'process' : 'processPicker';
+  state.infoOpen = true;
+  state.treeOpen = false;
+  updateInfoPane();
+  renderRightRail();
+  syncDrawerClasses();
+};
+window.setSfCategory = (cat, openDrawer = false) => {
+  state.sfCategory = cat;
+  if (openDrawer) {
+    state.treeOpen = true;
+    state.infoOpen = false;
+  }
+  if (state.viewerEngine !== 'sketchfab') {
+    state.activeSketchfabUid = (SKETCHFAB_MODELS.find(m => cat === 'all' || m.category === cat) || SKETCHFAB_MODELS[0]).uid;
+    state.viewerEngine = 'sketchfab';
+    if (state.route !== 'sketchfab') {
+      navigate('sketchfab');
+      state.treeOpen = true;
+      syncDrawerClasses();
+      return;
+    }
+  }
+  renderRightRail();
+  updateTreePane();
+  syncDrawerClasses();
+};
 window.toggleTreeDrawer = (openRegionFilter = null) => {
   if (openRegionFilter) {
     state.treeByRegion = true;
@@ -2503,6 +3325,9 @@ window.toggleRightRail = () => { state.rightRailOpen = !state.rightRailOpen; ren
 
 window.setViewerEngine = function(engine) {
   state.viewerEngine = engine;
+  if (engine === 'sketchfab') {
+    state.infoMode = 'organ';
+  }
   state.infoOpen = false;
   state.treeOpen = false;
   renderViewportMode();
@@ -2552,6 +3377,9 @@ window.togglePhysiology = function() {
 window.resetAtlasView = function() {
   state.hiddenKeys.clear();
   state.isolatedKey = null;
+  state.activeProcess = null;
+  state.processStage = 0;
+  state.infoMode = 'organ';
   state.layers = { organs: true, vessels: true, nerves: true, skeleton: true, muscles: false, skin: false };
   state.skinXray = true;
   state.skeletonXray = false;
@@ -2563,6 +3391,7 @@ window.resetAtlasView = function() {
   renderLeftRail();
   renderRightRail();
   updateRegionBanner();
+  renderProcessBar();
   updateTreePane();
   syncDrawerClasses();
   emitState();
@@ -2612,6 +3441,126 @@ function updateRegionBanner() {
   b.classList.add('visible');
 }
 
+function renderProcessBar() {
+  const bar = document.getElementById('processBar');
+  const camHud = document.getElementById('hudBottomCam');
+  const proc = state.activeProcess ? BODY_PROCESSES.find(p => p.id === state.activeProcess) : null;
+  if (camHud) {
+    camHud.style.display = (state.viewerEngine === 'r3f' && !proc) ? 'flex' : 'none';
+  }
+  if (!bar) return;
+  if (state.viewerEngine !== 'r3f' || !proc) {
+    bar.classList.remove('visible');
+    bar.innerHTML = '';
+    return;
+  }
+  const idx = Math.max(0, Math.min(proc.stages.length - 1, state.processStage || 0));
+  const stage = proc.stages[idx];
+  const isBreath = proc.id === 'breathing';
+  const rateLabel = isBreath ? `${state.respRate}/m` : `${state.bpm} BPM`;
+
+  bar.innerHTML = `
+    <div class="proc-bar-row" style="justify-content:space-between">
+      <span class="proc-title-pill" style="color:${proc.color}"><span class="proc-dot" style="background:${proc.color};color:${proc.color}"></span>${proc.short}</span>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+        <button class="chip" onclick="openProcessDetails()">Details</button>
+        ${[0.5, 1, 2].map(s => `<button class="chip ${state.processSpeed === s ? 'active' : ''}" onclick="setProcessSpeed(${s})">${s}×</button>`).join('')}
+        <button class="chip" onclick="setProcessRate(-${isBreath ? 2 : 8})" aria-label="Decrease rate">−</button>
+        <span style="font-size:10.5px;color:var(--text-primary);font-weight:700;min-width:44px;text-align:center">${rateLabel}</span>
+        <button class="chip" onclick="setProcessRate(${isBreath ? 2 : 8})" aria-label="Increase rate">+</button>
+        <button class="chip" onclick="openProcessPicker()">All</button>
+        <button class="chip" onclick="stopProcess()" aria-label="Stop process">✕</button>
+      </div>
+    </div>
+    <div class="proc-bar-row">
+      ${proc.stages.map((st, i) => `<button class="chip ${i === idx ? 'active' : ''}" onclick="setProcessStage(${i})">${st.title}</button>`).join('')}
+    </div>
+    <div class="proc-stage-text">${stage.text}</div>
+  `;
+  bar.classList.add('visible');
+}
+
+window.startProcess = function(processId, stageIdx = 0) {
+  const proc = BODY_PROCESSES.find(p => p.id === processId);
+  if (!proc) return;
+  const clamped = Math.max(0, Math.min(proc.stages.length - 1, stageIdx));
+  const stage = proc.stages[clamped];
+
+  state.activeProcess = proc.id;
+  state.processStage = clamped;
+  state.layers = { ...proc.layers };
+  state.skeletonXray = !!proc.skeletonXray;
+  state.skinXray = false;
+  state.isolatedKey = null;
+  state.hiddenKeys.clear();
+  state.customGlbUrl = null;
+  state.physiologyPlaying = true;
+  state.viewerEngine = 'r3f';
+  state.infoMode = 'process';
+  state.infoOpen = false;
+  state.treeOpen = false;
+  state.activeRegion = stage.cam || proc.camera || 'full';
+  state.cameraCmd = { type: state.activeRegion, seq: state.cameraCmd.seq + 1 };
+
+  if (state.route !== 'explorer' && !state.route.startsWith('sys_')) {
+    navigate('explorer', true);
+    return;
+  }
+  renderViewportMode();
+  renderProcessBar();
+  updateInfoPane();
+  updateTreePane();
+  renderLeftRail();
+  renderRightRail();
+  updateRegionBanner();
+  syncDrawerClasses();
+  emitState();
+};
+
+window.stopProcess = function() {
+  state.activeProcess = null;
+  state.processStage = 0;
+  if (state.infoMode === 'process') state.infoMode = 'organ';
+  renderProcessBar();
+  renderLeftRail();
+  renderRightRail();
+  updateInfoPane();
+  emitState();
+};
+
+window.setProcessStage = function(idx) {
+  const proc = BODY_PROCESSES.find(p => p.id === state.activeProcess);
+  if (!proc) return;
+  state.processStage = Math.max(0, Math.min(proc.stages.length - 1, idx));
+  const stage = proc.stages[state.processStage];
+  if (stage.cam) {
+    state.activeRegion = stage.cam;
+    state.cameraCmd = { type: stage.cam, seq: state.cameraCmd.seq + 1 };
+  }
+  renderProcessBar();
+  updateRegionBanner();
+  renderRightRail();
+  if (state.infoOpen && state.infoMode === 'process') updateInfoPane();
+  emitState();
+};
+
+window.setProcessSpeed = function(spd) {
+  state.processSpeed = spd;
+  renderProcessBar();
+  emitState();
+};
+
+window.setProcessRate = function(delta) {
+  if (state.activeProcess === 'breathing') {
+    state.respRate = Math.max(8, Math.min(36, (state.respRate || 16) + delta));
+  } else {
+    state.bpm = Math.max(45, Math.min(160, (state.bpm || 72) + delta));
+  }
+  renderProcessBar();
+  renderLeftRail();
+  emitState();
+};
+
 function renderLeftRail() {
   const el = document.getElementById('leftRail');
   if (!el) return;
@@ -2627,6 +3576,7 @@ function renderLeftRail() {
       <button class="rail-btn solid-active" onclick="setViewerEngine('sketchfab')"><span>SFab</span><span class="rail-sub">Live</span></button>
       <div class="rail-sep"></div>
       <button class="rail-btn" onclick="toggleTreeDrawer()"><span>Models</span><span class="rail-sub">${SKETCHFAB_MODELS.length}</span></button>
+      <button class="rail-btn" onclick="openProcessPicker()"><span>Process</span><span class="rail-sub">${BODY_PROCESSES.length} Sim</span></button>
       <button class="rail-btn" onclick="openInfoDrawer()"><span>Info</span><span class="rail-sub">License</span></button>
     `;
     return;
@@ -2639,6 +3589,7 @@ function renderLeftRail() {
     muscles: 'Muscle',
     skin: 'Skin'
   };
+  const activeProc = state.activeProcess ? BODY_PROCESSES.find(p => p.id === state.activeProcess) : null;
   el.innerHTML = `
     <div class="rail-hdr" onclick="toggleLeftRail()">LAYERS ◂</div>
     <button class="rail-btn ${state.viewerEngine === 'r3f' ? 'solid-active' : ''}" onclick="setViewerEngine('r3f')"><span>Atlas</span></button>
@@ -2656,6 +3607,7 @@ function renderLeftRail() {
     <div class="rail-sep"></div>
     <button class="rail-btn ${state.skeletonXray ? 'active' : ''}" onclick="toggleSkelXray()"><span>X-Bone</span></button>
     <button class="rail-btn ${state.physiologyPlaying ? 'active' : ''}" onclick="togglePhysiology()"><span>${state.physiologyPlaying ? '♥ ' + state.bpm : 'Sim'}</span><span class="rail-sub">${state.physiologyPlaying ? 'BPM' : 'Paused'}</span></button>
+    <button class="rail-btn ${activeProc ? 'solid-active' : ''}" onclick="openProcessPicker()"><span>Process</span><span class="rail-sub">${activeProc ? activeProc.short : 'Live ' + BODY_PROCESSES.length}</span></button>
     <button class="rail-btn" onclick="resetAtlasView()"><span>Reset</span></button>
   `;
 }
@@ -2663,12 +3615,27 @@ function renderLeftRail() {
 function renderRightRail() {
   const el = document.getElementById('rightRail');
   if (!el) return;
-  if (state.viewerEngine === 'sketchfab') {
-    el.style.display = 'none';
-    return;
-  }
   el.style.display = 'flex';
   el.classList.toggle('collapsed', !state.rightRailOpen);
+  if (state.viewerEngine === 'sketchfab') {
+    if (!state.rightRailOpen) {
+      el.innerHTML = `<button class="rail-toggle-tab" onclick="toggleRightRail()">TYPES</button>`;
+      return;
+    }
+    el.innerHTML = `
+      <div class="rail-hdr" onclick="toggleRightRail()">▸ TYPES</div>
+      ${SKETCHFAB_CATEGORIES.map(c => {
+        const cnt = c.id === 'all' ? SKETCHFAB_MODELS.length : SKETCHFAB_MODELS.filter(m => m.category === c.id).length;
+        return `<button class="rail-btn ${state.sfCategory === c.id ? 'solid-active' : ''}" onclick="setSfCategory('${c.id}', true)">
+          <span>${c.label}</span><span class="rail-sub">${cnt}</span>
+        </button>`;
+      }).join('')}
+      <div class="rail-sep"></div>
+      <button class="rail-btn ${state.treeOpen ? 'active' : ''}" onclick="toggleTreeDrawer()"><span>Models</span><span class="rail-sub">Browse</span></button>
+      <button class="rail-btn ${state.infoOpen ? 'active' : ''}" onclick="openInfoDrawer()"><span>Info</span><span class="rail-sub">Details</span></button>
+    `;
+    return;
+  }
   if (!state.rightRailOpen) {
     el.innerHTML = `<button class="rail-toggle-tab" onclick="toggleRightRail()">REGION</button>`;
     return;
@@ -2682,7 +3649,7 @@ function renderRightRail() {
     `).join('')}
     <div class="rail-sep"></div>
     <button class="rail-btn ${state.treeOpen ? 'active' : ''}" onclick="toggleTreeDrawer()"><span>Tree</span><span class="rail-sub">Browse</span></button>
-    <button class="rail-btn ${state.infoOpen ? 'active' : ''}" onclick="openInfoDrawer()"><span>Info</span><span class="rail-sub">Medical</span></button>
+    <button class="rail-btn ${state.infoOpen ? 'active' : ''}" onclick="openInfoDrawer()"><span>Info</span><span class="rail-sub">${state.activeProcess ? 'Process' : 'Medical'}</span></button>
   `;
 }
 
@@ -2720,12 +3687,13 @@ function renderViewportMode() {
     sfEl.style.display = 'none';
     sfEl.innerHTML = '';
     r3fEl.style.display = 'block';
-    if (camHud) camHud.style.display = 'flex';
+    if (camHud) camHud.style.display = state.activeProcess ? 'none' : 'flex';
     mountR3FViewport();
   }
   renderLeftRail();
   renderRightRail();
   updateRegionBanner();
+  renderProcessBar();
   updateAttrBar();
   syncDrawerClasses();
 }
@@ -2738,13 +3706,24 @@ function updateTreePane() {
   if (!el) return;
 
   if (state.viewerEngine === 'sketchfab') {
-    if (hdr) hdr.textContent = 'SKETCHFAB MODELS (CC)';
-    if (tabs) tabs.style.display = 'none';
-    el.innerHTML = SKETCHFAB_MODELS.map(m =>
+    const activeCat = state.sfCategory || 'all';
+    const filtered = activeCat === 'all'
+      ? SKETCHFAB_MODELS
+      : SKETCHFAB_MODELS.filter(m => m.category === activeCat);
+    if (hdr) hdr.textContent = `SKETCHFAB (${filtered.length} CC)`;
+    if (tabs) {
+      tabs.className = 'sf-cat-tabs';
+      tabs.style.cssText = 'display:flex;gap:4px;overflow-x:auto;padding:8px 10px 4px;flex-shrink:0';
+      tabs.innerHTML = SKETCHFAB_CATEGORIES.map(c => {
+        const cnt = c.id === 'all' ? SKETCHFAB_MODELS.length : SKETCHFAB_MODELS.filter(m => m.category === c.id).length;
+        return `<button class="chip ${activeCat === c.id ? 'active' : ''}" onclick="setSfCategory('${c.id}')">${c.label} (${cnt})</button>`;
+      }).join('');
+    }
+    el.innerHTML = filtered.map(m =>
       `<div class="sf-card ${state.activeSketchfabUid === m.uid ? 'active' : ''}" onclick="selectSketchfabModel('${m.uid}')">
         <div style="font-size:12.5px;font-weight:700;color:${state.activeSketchfabUid === m.uid ? 'var(--cyan)' : 'var(--text-primary)'}">${m.title}</div>
         <div style="font-size:11px;color:var(--text-secondary);margin-top:3px">by ${m.author} · ${m.faces} faces</div>
-        <div style="margin-top:4px"><span class="tag-pill">${m.license}</span><span class="tag-pill">Downloadable</span></div>
+        <div style="margin-top:4px"><span class="tag-pill">${(m.category || 'systems').toUpperCase()}</span><span class="tag-pill">${m.license}</span><span class="tag-pill">Downloadable</span></div>
       </div>`
     ).join('');
     return;
@@ -2752,10 +3731,12 @@ function updateTreePane() {
 
   if (hdr) hdr.textContent = state.treeRegionFilter ? state.treeRegionFilter.toUpperCase() : 'ANATOMY TREE';
   if (tabs) {
-    tabs.style.display = 'flex';
-    const btns = tabs.querySelectorAll('button');
-    if (btns[0]) btns[0].classList.toggle('active', !state.treeByRegion);
-    if (btns[1]) btns[1].classList.toggle('active', !!state.treeByRegion);
+    tabs.className = '';
+    tabs.style.cssText = 'display:flex;gap:6px;padding:8px 10px 0;flex-shrink:0';
+    tabs.innerHTML = `
+      <button class="chip ${!state.treeByRegion ? 'active' : ''}" style="flex:1" onclick="state.treeByRegion=false; state.treeRegionFilter=null; updateTreePane();">By System</button>
+      <button class="chip ${state.treeByRegion ? 'active' : ''}" style="flex:1" onclick="state.treeByRegion=true; updateTreePane();">By Region</button>
+    `;
   }
 
   const items = getSearchableItems();
@@ -2840,6 +3821,94 @@ function updateInfoPane() {
     return;
   }
 
+  if (state.infoMode === 'processPicker') {
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div>
+          <h2 style="font-size:18px;line-height:1.25">Live Body Processes</h2>
+          <div style="color:var(--cyan);font-size:11.5px;margin-top:3px">Interactive 3D Physiology Simulations</div>
+        </div>
+        <button class="info-close-btn" onclick="closeInfoDrawer()" aria-label="Close">✕</button>
+      </div>
+      <p class="muted" style="font-size:12px">Tap any process to animate real-time particles, organ pulses, and step-by-step pathways directly on the 3D human body.</p>
+      <div class="proc-picker-grid">
+        ${BODY_PROCESSES.map(p => {
+          const isAct = state.activeProcess === p.id;
+          return `<div class="sf-card ${isAct ? 'active' : ''}" onclick="startProcess('${p.id}')">
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="proc-dot" style="background:${p.color};color:${p.color}"></span>
+              <strong style="font-size:13px;color:${isAct ? 'var(--cyan)' : 'var(--text-primary)'}">${p.title}</strong>
+            </div>
+            <div class="muted" style="font-size:11px;margin-top:4px">${p.stages.length} stages · ${p.summary.slice(0, 88)}...</div>
+          </div>`;
+        }).join('')}
+      </div>
+      ${state.activeProcess ? `<button class="btn-outline" onclick="stopProcess(); closeInfoDrawer();">Stop Active Simulation</button>` : ''}
+      <button class="btn-primary" onclick="setSfCategory('cells', true)">Explore Real Cells & Tissues (SFab)</button>
+    `;
+    return;
+  }
+
+  if (state.infoMode === 'process' && state.activeProcess) {
+    const proc = BODY_PROCESSES.find(p => p.id === state.activeProcess);
+    if (proc) {
+      const idx = Math.max(0, Math.min(proc.stages.length - 1, state.processStage || 0));
+      el.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="proc-dot" style="background:${proc.color};color:${proc.color}"></span>
+              <h2 style="font-size:18px;line-height:1.2">${proc.title}</h2>
+            </div>
+            <div style="color:var(--cyan);font-size:11.5px;margin-top:3px">Live 3D Physiology Simulation • ${proc.stages.length} Stages</div>
+          </div>
+          <button class="info-close-btn" onclick="closeInfoDrawer()" aria-label="Close process details">✕</button>
+        </div>
+
+        <div style="display:flex;gap:6px">
+          <button class="btn-outline" style="flex:1;padding:8px 10px;font-size:12px" onclick="openProcessPicker()">Switch Process</button>
+          <button class="btn-outline" style="flex:1;padding:8px 10px;font-size:12px" onclick="stopProcess()">Stop Sim</button>
+        </div>
+
+        <div class="info-block">
+          <h4>How It Works</h4>
+          <p class="muted">${proc.summary}</p>
+        </div>
+
+        <div class="info-block" style="border-color:rgba(0,229,255,0.38)">
+          <h4>Stage-by-Stage Pathway (Tap to Focus)</h4>
+          ${proc.stages.map((st, i) => `
+            <div class="sf-card ${i === idx ? 'active' : ''}" style="margin-top:6px;padding:8px 10px" onclick="setProcessStage(${i})">
+              <strong style="font-size:12px;color:${i === idx ? 'var(--cyan)' : 'var(--text-primary)'}">${st.title}</strong>
+              <p class="muted" style="font-size:11px;margin-top:2px">${st.text}</p>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="info-block">
+          <h4>Cellular & Molecular Mechanism</h4>
+          <p class="muted">${proc.cellular}</p>
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+            <button class="chip active" onclick="setSfCategory('tissues', true)">View Tissues (SFab)</button>
+            <button class="chip active" onclick="setSfCategory('cells', true)">View Cells (SFab)</button>
+          </div>
+        </div>
+
+        <div class="info-block">
+          <h4>Organs & Structures Involved</h4>
+          <div style="margin-top:4px">${proc.organs.map(org => `<span class="tag-pill">${org}</span>`).join('')}</div>
+        </div>
+
+        <div class="info-block" style="border-color:rgba(244,63,94,0.38)">
+          <h4 style="color:#fda4af">Related Disorders & Clinical Notes</h4>
+          ${proc.disorders.map(d => `<p class="muted" style="margin-bottom:4px">• ${d}</p>`).join('')}
+          <p style="font-size:10px;color:var(--text-muted);margin-top:8px">Educational reference only — not a substitute for professional medical diagnosis or treatment.</p>
+        </div>
+      `;
+      return;
+    }
+  }
+
   const o = getOrganDetail(state.selectedKey);
   const props = o.props || {};
   const diseases = o.diseases || [];
@@ -2855,6 +3924,7 @@ function updateInfoPane() {
       </div>
       <button class="info-close-btn" onclick="closeInfoDrawer()" aria-label="Close medical details">✕</button>
     </div>
+    ${state.activeProcess ? `<button class="chip active" style="align-self:flex-start" onclick="openProcessDetails()">← Back to Active Process Details</button>` : ''}
 
     <div style="display:flex;gap:6px">
       <button class="btn-primary" style="flex:1;padding:8px 10px;font-size:12px" onclick="focusStructure('${o.key}')">Focus</button>
@@ -2948,6 +4018,7 @@ function renderCurrentView() {
             <button class="chip" data-cam="right" onclick="setCameraPreset('right')">Right</button>
           </div>
 
+          <div class="process-bar" id="processBar"></div>
           <div class="attr-bar" id="attrBar"></div>
         </div>
 
@@ -2972,6 +4043,7 @@ function renderCurrentView() {
       </div>
     `;
     renderViewportMode();
+    renderProcessBar();
     updateTreePane();
     updateInfoPane();
     syncDrawerClasses();
@@ -2981,6 +4053,9 @@ function renderCurrentView() {
   disposeR3F();
 
   if (r === 'dashboard') {
+    const featuredSf = ['systems', 'organs', 'tissues', 'cells']
+      .map(cat => SKETCHFAB_MODELS.find(m => m.category === cat))
+      .filter(Boolean);
     container.innerHTML = `<div class="page-pad">
       <div class="hero-card">
         <div>
@@ -2988,18 +4063,34 @@ function renderCurrentView() {
           <p>Explore the human body. Understand how life works.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn-primary" onclick="navigate('explorer')">Launch R3F 3D Atlas</button>
-            <button class="btn-outline" onclick="navigate('sketchfab')">Sketchfab 3D Library</button>
-            <button class="btn-outline" onclick="navigate('learning')">Guided Learning</button>
+            <button class="btn-outline" onclick="navigate('processes')">Live Body Processes</button>
+            <button class="btn-outline" onclick="navigate('sketchfab')">Sketchfab Organs & Cells</button>
             <button class="btn-outline" onclick="navigate('quiz')">Take Quiz</button>
           </div>
         </div>
         <div style="display:flex;gap:12px;flex-wrap:wrap">
           <div class="glass-card"><div class="stat-num">135+</div><div class="muted">Real 3D Meshes</div></div>
-          <div class="glass-card"><div class="stat-num">${SKETCHFAB_MODELS.length}</div><div class="muted">Sketchfab Models</div></div>
+          <div class="glass-card"><div class="stat-num">${SKETCHFAB_MODELS.length}</div><div class="muted">Organs, Tissues & Cells</div></div>
+          <div class="glass-card"><div class="stat-num">${BODY_PROCESSES.length}</div><div class="muted">Live 3D Processes</div></div>
           <div class="glass-card"><div class="stat-num">${QUIZ_BANK.length}</div><div class="muted">Quiz Items</div></div>
         </div>
       </div>
-      <h3>Featured Internal Organs (Click to Inspect in 3D)</h3>
+
+      <h3>Live Body Processes (Interactive 3D)</h3>
+      <div class="grid-cards" style="margin-top:10px">
+        ${BODY_PROCESSES.map(p => `
+          <div class="proc-card" onclick="startProcess('${p.id}')">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+              <span class="proc-dot" style="background:${p.color};color:${p.color}"></span>
+              <strong>${p.title}</strong>
+            </div>
+            <div style="color:var(--cyan);font-size:11px;margin-bottom:5px">${p.stages.length} interactive stages • Live flow particles</div>
+            <p class="muted">${p.summary.slice(0, 112)}...</p>
+          </div>
+        `).join('')}
+      </div>
+
+      <h3 style="margin-top:24px">Featured Internal Organs (Click to Inspect in 3D)</h3>
       <div class="grid-cards">
         ${['heart', 'aorta', 'brain', 'lung_r', 'liver', 'stomach', 'kidney_r', 'skull'].map(key => {
           const o = getOrganDetail(key);
@@ -3010,15 +4101,59 @@ function renderCurrentView() {
           </div>`;
         }).join('')}
       </div>
-      <h3 style="margin-top:24px">Sketchfab Human Anatomy Library (CC Licensed)</h3>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:24px">
+        <h3>Real Organs, Tissues & Cells (Sketchfab CC)</h3>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${SKETCHFAB_CATEGORIES.filter(c => c.id !== 'all').map(c => `<button class="chip" onclick="setSfCategory('${c.id}', true)">${c.label}</button>`).join('')}
+        </div>
+      </div>
       <div class="grid-cards">
-        ${SKETCHFAB_MODELS.slice(0, 4).map(m => `
-          <div class="glass-card clickable" onclick="state.activeSketchfabUid='${m.uid}'; navigate('sketchfab');">
+        ${featuredSf.map(m => `
+          <div class="glass-card clickable" onclick="state.sfCategory='${m.category}'; state.activeSketchfabUid='${m.uid}'; navigate('sketchfab');">
+            <span class="tag-pill" style="margin-bottom:6px">${m.category.toUpperCase()}</span>
             <strong>${m.title}</strong>
             <div style="color:var(--cyan);font-size:11px;margin:4px 0">by ${m.author} • ${m.license}</div>
             <p class="muted">${m.desc}</p>
           </div>
         `).join('')}
+      </div>
+    </div>`;
+  } else if (r === 'processes') {
+    container.innerHTML = `<div class="page-pad">
+      <h2>Live Human Body Processes</h2>
+      <p class="muted" style="margin:6px 0 18px">Watch real-time animated pathways directly on the 3D human body with adjustable rate, playback speed, stage-by-stage focus, and cellular-level notes.</p>
+      <div class="grid-cards">
+        ${BODY_PROCESSES.map(p => `
+          <div class="proc-card" onclick="startProcess('${p.id}')">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="proc-dot" style="background:${p.color};color:${p.color}"></span>
+                <strong style="font-size:15px">${p.title}</strong>
+              </div>
+              <span class="tag-pill">${p.stages.length} STAGES</span>
+            </div>
+            <p class="muted" style="margin-bottom:10px">${p.summary}</p>
+            <div style="font-size:11px;color:var(--text-secondary);padding:8px 10px;background:rgba(0,0,0,0.28);border-radius:10px;margin-bottom:10px">
+              <strong style="color:var(--cyan)">Cellular Level:</strong> ${p.cellular}
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
+              ${p.organs.slice(0, 5).map(org => `<span class="tag-pill">${org}</span>`).join('')}
+            </div>
+            <button class="btn-primary" style="width:100%" onclick="event.stopPropagation(); startProcess('${p.id}')">Watch Live in 3D</button>
+          </div>
+        `).join('')}
+      </div>
+      <div class="glass-card" style="margin-top:20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div>
+          <h3>Pair With Real Micro-Anatomy (Sketchfab)</h3>
+          <p class="muted" style="margin-top:4px">Inspect real CC-licensed 3D individual organs, epithelium & bone tissues, red blood cells, neurons, mitochondria, and DNA.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn-outline" onclick="setSfCategory('organs', true)">Organs (${SKETCHFAB_MODELS.filter(m => m.category === 'organs').length})</button>
+          <button class="btn-outline" onclick="setSfCategory('tissues', true)">Tissues (${SKETCHFAB_MODELS.filter(m => m.category === 'tissues').length})</button>
+          <button class="btn-primary" onclick="setSfCategory('cells', true)">Cells & DNA (${SKETCHFAB_MODELS.filter(m => m.category === 'cells').length})</button>
+        </div>
       </div>
     </div>`;
   } else if (r === 'systems') {
@@ -3155,6 +4290,7 @@ window.renderLeftRail = renderLeftRail;
 window.renderRightRail = renderRightRail;
 window.updateAttrBar = updateAttrBar;
 window.updateRegionBanner = updateRegionBanner;
+window.renderProcessBar = renderProcessBar;
 window.syncDrawerClasses = syncDrawerClasses;
 window.emitState = emitState;
 syncFromHash();
