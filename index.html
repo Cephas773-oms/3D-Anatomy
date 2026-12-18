@@ -861,6 +861,58 @@
       gap: 7px;
       margin-top: 6px;
     }
+    .proc-live-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(2, 6, 14, 0.72);
+      border: 1px solid rgba(0, 229, 255, 0.22);
+      border-radius: 9px;
+      padding: 4px 8px;
+    }
+    .proc-wave-svg {
+      width: 112px;
+      height: 28px;
+      flex-shrink: 0;
+      display: block;
+    }
+    .proc-live-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .proc-phase-lbl {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .proc-metric-lbl {
+      font-size: 9.5px;
+      color: var(--cyan);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .proc-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+      display: inline-block;
+      margin-right: 4px;
+      animation: livePulse 1.2s ease-in-out infinite;
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
 
     @media (max-width: 980px) {
       .sidebar {
@@ -2266,6 +2318,7 @@ const state = {
   activeProcess: null, // null | 'circulation' | 'breathing' | 'digestion' | 'nerves' | 'renal' | 'immune'
   processStage: 0,
   processSpeed: 1.0,
+  processAutoPlay: false,
   infoMode: 'organ', // 'organ' | 'process' | 'processPicker'
   sfCategory: 'all', // 'all' | 'systems' | 'organs' | 'tissues' | 'cells'
   cameraCmd: { type: 'torso', seq: 0 },
@@ -2572,6 +2625,13 @@ function prepareSceneMaterials(scene) {
       child.userData.origOpacity = mat.opacity ?? 1;
       child.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
       child.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 0;
+      child.userData.basePos = child.position.clone();
+      child.userData.baseScale = child.scale.clone();
+      if (child.geometry) {
+        if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+        child.userData.localBox = child.geometry.boundingBox.clone();
+        child.userData.localCenter = child.userData.localBox.getCenter(new THREE.Vector3());
+      }
       child.castShadow = child.userData.oaSystem !== 'skin';
       child.receiveShadow = true;
 
@@ -2580,9 +2640,24 @@ function prepareSceneMaterials(scene) {
     });
   });
 
+  scene.updateMatrixWorld(true);
+  const landmarks = {};
+  Object.entries(meshMap).forEach(([key, meshes]) => {
+    const b = new THREE.Box3();
+    meshes.forEach(m => b.expandByObject(m));
+    if (!b.isEmpty()) {
+      landmarks[key] = {
+        center: b.getCenter(new THREE.Vector3()),
+        min: b.min.clone(),
+        max: b.max.clone(),
+        size: b.getSize(new THREE.Vector3())
+      };
+    }
+  });
+
   // Compute bounding box center so camera always frames the body accurately
   const box = new THREE.Box3().setFromObject(scene);
-  return { meshMap, systemGroups, box };
+  return { meshMap, systemGroups, landmarks, box };
 }
 
 function getHeroPoseForSex(sex, aspect = 1.2) {
@@ -2635,7 +2710,110 @@ function getRegionPose(sex, regionId, aspect = 1.2) {
   }
 }
 
-function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
+/* ===================== REAL BIOMECHANICS & CUTAWAY HELPERS ===================== */
+const PROCESS_CUTAWAYS = {
+  circulation: {
+    forceShow: new Set(['heart', 'aorta', 'coronary_arteries', 'pulmonary_vessels', 'vena_cava_superior', 'vena_cava_inferior', 'carotid_l', 'carotid_r', 'arteries_thorax', 'veins_thorax', 'arteries_abdomen', 'veins_abdomen', 'arteries_arm_l', 'arteries_arm_r', 'arteries_leg_l', 'arteries_leg_r', 'veins_arm_l', 'veins_arm_r', 'veins_leg_l', 'veins_leg_r']),
+    fade: { ribs_l: 0.12, ribs_r: 0.12, sternum: 0.10, clavicle_l: 0.22, clavicle_r: 0.22, lung_l: 0.17, lung_r: 0.17, thymus: 0.12, liver: 0.32, stomach: 0.22, small_intestine: 0.18, colon: 0.18 }
+  },
+  breathing: {
+    forceShow: new Set(['diaphragm', 'trachea', 'bronchi', 'larynx', 'pharynx', 'lung_l', 'lung_r', 'pulmonary_vessels']),
+    fade: { ribs_l: 0.22, ribs_r: 0.22, sternum: 0.18, clavicle_l: 0.25, clavicle_r: 0.25, heart: 0.38, pulmonary_vessels: 0.55, liver: 0.26, stomach: 0.20, small_intestine: 0.15, colon: 0.15 }
+  },
+  digestion: {
+    forceShow: new Set(['pharynx', 'esophagus', 'stomach', 'liver', 'gallbladder', 'pancreas', 'small_intestine', 'colon', 'appendix']),
+    fade: { ribs_l: 0.13, ribs_r: 0.13, sternum: 0.10, lung_l: 0.16, lung_r: 0.16, heart: 0.22, liver: 0.36, stomach: 0.44, small_intestine: 0.44, colon: 0.50 }
+  },
+  nerves: {
+    forceShow: new Set(['brain', 'cerebellum', 'brainstem', 'spinal_cord', 'cranial_nerves']),
+    fade: { skull: 0.22, mandible: 0.24, spine_cervical: 0.28, spine_thoracic: 0.28, spine_lumbar: 0.28, ribs_l: 0.14, ribs_r: 0.14, sternum: 0.12, pelvis: 0.20, lung_l: 0.18, lung_r: 0.18, heart: 0.24, liver: 0.22, stomach: 0.18, small_intestine: 0.16, colon: 0.16 }
+  },
+  renal: {
+    forceShow: new Set(['kidney_l', 'kidney_r', 'ureter_l', 'ureter_r', 'bladder', 'aorta', 'vena_cava_inferior', 'adrenal_l', 'adrenal_r']),
+    fade: { ribs_l: 0.14, ribs_r: 0.14, sternum: 0.10, pelvis: 0.22, small_intestine: 0.12, colon: 0.12, stomach: 0.16, liver: 0.24, lung_l: 0.16, lung_r: 0.16, bladder: 0.48, kidney_l: 0.72, kidney_r: 0.72 }
+  },
+  immune: {
+    forceShow: new Set(['thymus', 'spleen', 'heart', 'aorta', 'vena_cava_superior', 'vena_cava_inferior']),
+    fade: { ribs_l: 0.16, ribs_r: 0.16, sternum: 0.14, pelvis: 0.20, lung_l: 0.20, lung_r: 0.20, liver: 0.30, stomach: 0.20, small_intestine: 0.22, colon: 0.22 }
+  }
+};
+
+function applyPivotTransform(mesh, sx, sy, sz, dx = 0, dy = 0, dz = 0, anchorY = 0.5) {
+  const bp = mesh.userData.basePos;
+  const bs = mesh.userData.baseScale;
+  const lb = mesh.userData.localBox;
+  const lc = mesh.userData.localCenter;
+  if (!bp || !bs || !lb || !lc) return;
+  const py = lb.min.y + (lb.max.y - lb.min.y) * anchorY;
+  mesh.scale.set(bs.x * sx, bs.y * sy, bs.z * sz);
+  mesh.position.set(
+    bp.x + lc.x * (1 - sx) * bs.x + dx,
+    bp.y + py * (1 - sy) * bs.y + dy,
+    bp.z + lc.z * (1 - sz) * bs.z + dz
+  );
+}
+
+function resetMeshTransform(mesh) {
+  if (mesh.userData.basePos) mesh.position.copy(mesh.userData.basePos);
+  if (mesh.userData.baseScale) mesh.scale.copy(mesh.userData.baseScale);
+}
+
+// Genuine P-QRS-T cardiac cycle voltage curve (p in [0,1])
+function ecgVoltage(p) {
+  const g = (c, w, h) => h * Math.exp(-Math.pow((p - c) / w, 2));
+  return (
+    g(0.10, 0.028, 0.16) +   // P wave (atrial depolarization)
+    g(0.205, 0.008, -0.18) + // Q
+    g(0.225, 0.011, 1.00) +  // R spike (ventricular systole / Lub)
+    g(0.248, 0.009, -0.30) + // S
+    g(0.41, 0.048, 0.28)     // T wave (repolarization / Dub)
+  );
+}
+
+// Asymmetric realistic respiratory cycle (p in [0,1])
+function breathKinematics(p) {
+  if (p < 0.42) {
+    const u = p / 0.42;
+    return { vol: 0.5 - 0.5 * Math.cos(u * Math.PI), flow: Math.sin(u * Math.PI), phase: 'Inhalation • Diaphragm Flattening' };
+  }
+  if (p < 0.49) {
+    return { vol: 1.0, flow: 0.0, phase: 'Alveolar Gas Exchange (O₂ ↔ CO₂)' };
+  }
+  const u = (p - 0.49) / 0.51;
+  return { vol: 0.5 + 0.5 * Math.cos(u * Math.PI), flow: -Math.sin(u * Math.PI) * 0.85, phase: 'Exhalation • Passive Elastic Recoil' };
+}
+
+// Live wave oscilloscope buffer (updated at ~20Hz inside useFrame with zero React re-renders)
+const waveBuf = new Array(48).fill(0);
+let lastDomTick = 0;
+let autoTourElapsed = 0;
+window.liveProc = { fillPct: 0.35 };
+
+function updateLiveTelemetryDOM(t, procId, phaseText, metricText, sampleVal) {
+  const now = performance.now();
+  if (now - lastDomTick < 50) return;
+  lastDomTick = now;
+
+  waveBuf.push(Math.max(-1.05, Math.min(1.05, sampleVal)));
+  if (waveBuf.length > 48) waveBuf.shift();
+
+  const pathEl = document.getElementById('procWavePath');
+  if (pathEl) {
+    let d = '';
+    for (let i = 0; i < waveBuf.length; i++) {
+      const x = (i / (waveBuf.length - 1)) * 112;
+      const y = 16 - waveBuf[i] * 12;
+      d += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1);
+    }
+    pathEl.setAttribute('d', d);
+  }
+  const phEl = document.getElementById('procPhaseText');
+  if (phEl && phEl.textContent !== phaseText) phEl.textContent = phaseText;
+  const mtEl = document.getElementById('procMetricText');
+  if (mtEl && mtEl.textContent !== metricText) mtEl.textContent = metricText;
+}
+
+function AnatomyGLBModel({ sex, customGlbUrl, controlsRef, onLoadedLandmarks }) {
   const { camera, size } = useThree();
   const [loaded, setLoaded] = useState(null);
   const [, forceTick] = useState(0);
@@ -2644,6 +2822,7 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
   const downRef = useRef({ x: 0, y: 0 });
   const lastSeqRef = useRef(0);
   const simTimeRef = useRef(0);
+  const lastProcRef = useRef(null);
 
   // Subscribe to external UI controls (layer toggles, search, tree clicks, camera buttons)
   useEffect(() => {
@@ -2667,6 +2846,7 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
     const cacheKey = customGlbUrl ? `custom:${customGlbUrl}` : sex;
     if (gltfCache[cacheKey]) {
       setLoaded(gltfCache[cacheKey]);
+      if (onLoadedLandmarks && !gltfCache[cacheKey].isCustom) onLoadedLandmarks(gltfCache[cacheKey].landmarks);
       setLoadingOverlay(false);
       return;
     }
@@ -2698,6 +2878,7 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
           const pack = { scene: gltf.scene, ...meta, isCustom: !!customGlbUrl };
           gltfCache[cacheKey] = pack;
           setLoaded(pack);
+          if (onLoadedLandmarks && !pack.isCustom) onLoadedLandmarks(pack.landmarks);
           setLoadingOverlay(false);
         },
         (xhr) => {
@@ -2736,9 +2917,10 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
     return () => { cancelled = true; };
   }, [sex, customGlbUrl]);
 
-  // Apply layer visibility, X-ray opacity, isolation, hover & selection highlights
+  // Apply layer visibility, X-ray opacity, cutaway translucency during live processes, isolation, hover & selection highlights
   useEffect(() => {
     if (!loaded || loaded.isCustom) return;
+    const cut = state.activeProcess ? PROCESS_CUTAWAYS[state.activeProcess] : null;
     Object.values(loaded.meshMap).forEach(meshes => {
       meshes.forEach(mesh => {
         const key = mesh.userData.oaKey;
@@ -2748,6 +2930,8 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
         let visible = true;
         if (state.isolatedKey) {
           visible = key === state.isolatedKey;
+        } else if (cut && cut.forceShow.has(key)) {
+          visible = true;
         } else {
           visible = !!state.layers[sys] && !state.hiddenKeys.has(key);
         }
@@ -2760,10 +2944,14 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
         let depthWrite = true;
 
         if (!state.isolatedKey) {
-          if (sys === 'skin' && state.skinXray) {
+          if (cut && cut.fade[key] !== undefined && !isSel) {
+            opacity = cut.fade[key];
+            transparent = true;
+            depthWrite = false;
+          } else if (sys === 'skin' && state.skinXray) {
             opacity = 0.14; transparent = true; depthWrite = false;
           } else if (sys === 'skeleton' && state.skeletonXray && !isSel) {
-            opacity = 0.28; transparent = true; depthWrite = false;
+            opacity = 0.24; transparent = true; depthWrite = false;
           }
         }
         mat.opacity = opacity;
@@ -2838,60 +3026,246 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
       }
     }
 
-    // Subtle real-time physiological heartbeat & arterial pulse simulation
-    if (loaded && !loaded.isCustom && state.physiologyPlaying) {
-      simTimeRef.current += dt * (state.activeProcess ? state.processSpeed : 1.0);
-      const t = simTimeRef.current;
-      const beat = Math.pow(Math.max(0, Math.sin(t * (state.bpm / 60) * Math.PI * 2)), 4);
-      const breath = Math.sin(t * (state.respRate / 60) * Math.PI * 2);
-
-      // Highlight active process stage organs dramatically
-      const procDef = state.activeProcess ? BODY_PROCESSES.find(p => p.id === state.activeProcess) : null;
-      const stageKeys = procDef && procDef.stages[state.processStage] ? new Set(procDef.stages[state.processStage].keys) : null;
-      if (stageKeys && procDef) {
-        const sc = new THREE.Color(procDef.color);
-        const pulse = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4.5));
-        stageKeys.forEach(k => {
-          const ms = loaded.meshMap[k];
-          if (ms) {
-            ms.forEach(m => {
-              if (state.selectedKey !== k && state.hoveredKey !== k) {
-                m.material.emissive.copy(sc);
-                m.material.emissiveIntensity = pulse;
-              }
-            });
+    // Real-time anatomical biomechanics: two-stage heartbeat, breathing lungs/diaphragm/ribs, peristalsis, bladder filling & live telemetry
+    if (loaded && !loaded.isCustom) {
+      if (lastProcRef.current !== state.activeProcess) {
+        // Reset every mesh back to exact anatomical rest pose when switching processes
+        Object.values(loaded.meshMap).forEach(ms => ms.forEach(m => {
+          resetMeshTransform(m);
+          if (state.selectedKey !== m.userData.oaKey && state.hoveredKey !== m.userData.oaKey) {
+            m.material.emissive.copy(m.userData.origEmissive);
+            m.material.emissiveIntensity = m.userData.origEmissiveIntensity;
           }
-        });
+        }));
+        autoTourElapsed = 0;
+        lastProcRef.current = state.activeProcess;
       }
 
-      const heartMeshes = loaded.meshMap['heart'];
-      if (heartMeshes && (!stageKeys || !stageKeys.has('heart'))) {
-        heartMeshes.forEach(m => {
-          if (state.selectedKey !== 'heart' && state.hoveredKey !== 'heart') {
-            m.material.emissive.setRGB(0.28 * beat, 0.02 * beat, 0.03 * beat);
-            m.material.emissiveIntensity = 1;
+      if (state.physiologyPlaying) {
+        const speedMul = state.activeProcess ? state.processSpeed : 1.0;
+        simTimeRef.current += dt * speedMul;
+        const t = simTimeRef.current;
+
+        // Auto-Tour mode smoothly steps through stages like a real medical documentary video
+        if (state.activeProcess && state.processAutoPlay) {
+          autoTourElapsed += dt;
+          const dwell = Math.max(4.0, 6.8 / Math.max(0.5, state.processSpeed * 0.75 + 0.25));
+          if (autoTourElapsed >= dwell) {
+            autoTourElapsed = 0;
+            const procDef = BODY_PROCESSES.find(p => p.id === state.activeProcess);
+            if (procDef) {
+              const nextIdx = (state.processStage + 1) % procDef.stages.length;
+              window.setProcessStage(nextIdx, true);
+            }
           }
-        });
-      }
-      const aortaMeshes = loaded.meshMap['aorta'];
-      if (aortaMeshes && (!stageKeys || !stageKeys.has('aorta'))) {
-        aortaMeshes.forEach(m => {
-          if (state.selectedKey !== 'aorta' && state.hoveredKey !== 'aorta') {
-            m.material.emissive.setRGB(0.20 * beat, 0.01 * beat, 0.01 * beat);
-            m.material.emissiveIntensity = 1;
-          }
-        });
-      }
-      for (const lk of ['lung_l', 'lung_r']) {
-        const lm = loaded.meshMap[lk];
-        if (lm && (!stageKeys || !stageKeys.has(lk))) {
-          lm.forEach(m => {
-            if (state.selectedKey !== lk && state.hoveredKey !== lk) {
-              const glow = Math.max(0, breath) * (state.activeProcess === 'breathing' ? 0.24 : 0.06);
-              m.material.emissive.setRGB(glow * 0.45, glow * 0.85, glow);
+        }
+
+        // ---- 1. CARDIAC CYCLE (P-QRS-T, genuine lub-dub contraction around true heart center) ----
+        const beatPhase = ((t * state.bpm / 60) % 1 + 1) % 1;
+        const ecg = ecgVoltage(beatPhase);
+        const sysContract = beatPhase > 0.14 && beatPhase < 0.36
+          ? Math.sin(((beatPhase - 0.14) / 0.22) * Math.PI)
+          : 0;
+        const atrialKick = beatPhase > 0.04 && beatPhase < 0.14
+          ? Math.sin(((beatPhase - 0.04) / 0.10) * Math.PI) * 0.28
+          : 0;
+        const aortaPulse = beatPhase > 0.19 && beatPhase < 0.44
+          ? Math.sin(((beatPhase - 0.19) / 0.25) * Math.PI)
+          : 0;
+
+        const heartMs = loaded.meshMap['heart'];
+        if (heartMs) {
+          const hs = state.activeProcess === 'circulation' ? 1.0 : 0.65;
+          const sc = 1.0 - 0.082 * sysContract * hs + 0.018 * atrialKick * hs;
+          const sy = 1.0 - 0.055 * sysContract * hs + 0.012 * atrialKick * hs;
+          heartMs.forEach(m => {
+            applyPivotTransform(m, sc, sy, sc, 0, -0.002 * sysContract * hs, 0.002 * sysContract * hs, 0.62);
+            if (state.selectedKey !== 'heart' && state.hoveredKey !== 'heart') {
+              const g = (0.28 * sysContract + 0.08 * atrialKick) * (state.activeProcess === 'circulation' ? 1.25 : 0.7);
+              m.material.emissive.setRGB(g * 1.15, g * 0.08, g * 0.10);
               m.material.emissiveIntensity = 1;
             }
           });
+        }
+        const aortaMs = loaded.meshMap['aorta'];
+        if (aortaMs) {
+          const ap = 1.0 + 0.045 * aortaPulse * (state.activeProcess === 'circulation' ? 1.0 : 0.4);
+          aortaMs.forEach(m => {
+            applyPivotTransform(m, ap, 1.0, ap, 0, 0, 0, 0.75);
+            if (state.selectedKey !== 'aorta' && state.hoveredKey !== 'aorta') {
+              const g = 0.24 * aortaPulse * (state.activeProcess === 'circulation' ? 1.2 : 0.6);
+              m.material.emissive.setRGB(g, g * 0.04, g * 0.05);
+              m.material.emissiveIntensity = 1;
+            }
+          });
+        }
+        const corMs = loaded.meshMap['coronary_arteries'];
+        if (corMs && state.activeProcess === 'circulation') {
+          corMs.forEach(m => {
+            const g = 0.35 * (beatPhase > 0.42 ? 1.0 : 0.35);
+            m.material.emissive.setRGB(g, g * 0.05, g * 0.06);
+            m.material.emissiveIntensity = 1;
+          });
+        }
+
+        // ---- 2. RESPIRATORY CYCLE (expanding lungs + flattening diaphragm + bucket-handle ribcage!) ----
+        const respPhase = ((t * state.respRate / 60) % 1 + 1) % 1;
+        const bk = breathKinematics(respPhase);
+        const breathAmp = state.activeProcess === 'breathing' ? 1.0 : 0.28;
+        for (const lk of ['lung_l', 'lung_r']) {
+          const lm = loaded.meshMap[lk];
+          if (lm) {
+            const sx = 1.0 + 0.088 * bk.vol * breathAmp;
+            const sy = 1.0 + 0.068 * bk.vol * breathAmp;
+            const sz = 1.0 + 0.095 * bk.vol * breathAmp;
+            lm.forEach(m => {
+              applyPivotTransform(m, sx, sy, sz, 0, 0, 0, 0.84);
+              if (state.selectedKey !== lk && state.hoveredKey !== lk) {
+                const oxy = bk.vol * (state.activeProcess === 'breathing' ? 0.26 : 0.05);
+                m.material.emissive.setRGB(oxy * 0.55, oxy * 0.82, oxy * 1.05);
+                m.material.emissiveIntensity = 1;
+              }
+            });
+          }
+        }
+        const diaMs = loaded.meshMap['diaphragm'];
+        if (diaMs && state.activeProcess === 'breathing') {
+          diaMs.forEach(m => {
+            applyPivotTransform(m, 1.0 + 0.032 * bk.vol, 1.0 - 0.24 * bk.vol, 1.0 + 0.035 * bk.vol, 0, -0.026 * bk.vol, 0, 0.35);
+            if (state.selectedKey !== 'diaphragm' && state.hoveredKey !== 'diaphragm') {
+              const dg = 0.22 * Math.max(0, bk.flow);
+              m.material.emissive.setRGB(dg * 1.2, dg * 0.28, dg * 0.24);
+              m.material.emissiveIntensity = 1;
+            }
+          });
+        }
+        if (state.activeProcess === 'breathing') {
+          for (const rk of ['ribs_l', 'ribs_r', 'sternum']) {
+            const rm = loaded.meshMap[rk];
+            if (rm) {
+              rm.forEach(m => {
+                applyPivotTransform(m, 1.0 + 0.034 * bk.vol, 1.0, 1.0 + 0.042 * bk.vol, 0, 0.011 * bk.vol, 0.008 * bk.vol, 0.65);
+              });
+            }
+          }
+        }
+
+        // ---- 3. DIGESTION PERISTALSIS ----
+        if (state.activeProcess === 'digestion') {
+          const stMs = loaded.meshMap['stomach'];
+          if (stMs) {
+            const churn = Math.sin(t * 2.1);
+            stMs.forEach(m => {
+              applyPivotTransform(m, 1.0 + 0.042 * churn, 1.0 - 0.028 * churn, 1.0 + 0.036 * Math.cos(t * 2.1), 0, 0, 0, 0.55);
+            });
+          }
+          const siMs = loaded.meshMap['small_intestine'];
+          if (siMs) {
+            const seg = Math.sin(t * 2.8);
+            siMs.forEach(m => {
+              applyPivotTransform(m, 1.0 + 0.018 * seg, 1.0 + 0.014 * Math.cos(t * 2.8), 1.0 + 0.018 * seg, 0, 0, 0, 0.5);
+            });
+          }
+        }
+
+        // ---- 4. RENAL BLADDER FILLING & EMPTYING ----
+        if (state.activeProcess === 'renal') {
+          const fillCycle = (t * 0.07) % 1;
+          const fillPct = fillCycle < 0.84 ? 0.18 + (fillCycle / 0.84) * 0.78 : 0.96 - ((fillCycle - 0.84) / 0.16) * 0.78;
+          window.liveProc.fillPct = fillPct;
+          const blMs = loaded.meshMap['bladder'];
+          if (blMs) {
+            const bScale = 0.92 + 0.22 * fillPct;
+            blMs.forEach(m => {
+              applyPivotTransform(m, bScale, 0.90 + 0.24 * fillPct, bScale, 0, 0, 0, 0.22);
+            });
+          }
+        }
+
+        // ---- 5. NERVE CORTICAL SYNAPSE PULSE ----
+        if (state.activeProcess === 'nerves') {
+          const brainMs = loaded.meshMap['brain'];
+          if (brainMs) {
+            const spk = Math.pow(Math.max(0, Math.sin(t * 5.2)), 6) + Math.pow(Math.max(0, Math.sin(t * 3.1 + 1.4)), 8) * 0.7;
+            brainMs.forEach(m => {
+              if (state.selectedKey !== 'brain' && state.hoveredKey !== 'brain') {
+                m.material.emissive.setRGB(0.16 * spk, 0.42 * spk, 0.52 * spk);
+                m.material.emissiveIntensity = 1;
+              }
+            });
+          }
+        }
+
+        // ---- 6. IMMUNE THYMUS & SPLEEN PULSE ----
+        if (state.activeProcess === 'immune') {
+          for (const ik of ['thymus', 'spleen']) {
+            const im = loaded.meshMap[ik];
+            if (im) {
+              const p = 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(t * 2.2 + (ik === 'spleen' ? 1.5 : 0)));
+              im.forEach(m => {
+                if (state.selectedKey !== ik && state.hoveredKey !== ik) {
+                  m.material.emissive.setRGB(p * 0.65, p * 0.48, p * 1.15);
+                  m.material.emissiveIntensity = 1;
+                }
+              });
+            }
+          }
+        }
+
+        // Subtle highlight on active stage organs (non-destructive)
+        const procDef = state.activeProcess ? BODY_PROCESSES.find(p => p.id === state.activeProcess) : null;
+        const stageKeys = procDef && procDef.stages[state.processStage] ? new Set(procDef.stages[state.processStage].keys) : null;
+        if (stageKeys && procDef) {
+          const sc = new THREE.Color(procDef.color);
+          const pulse = 0.12 + 0.24 * (0.5 + 0.5 * Math.sin(t * 3.6));
+          stageKeys.forEach(k => {
+            if (['heart', 'aorta', 'lung_l', 'lung_r', 'diaphragm', 'brain', 'thymus', 'spleen'].includes(k)) return;
+            const ms = loaded.meshMap[k];
+            if (ms) {
+              ms.forEach(m => {
+                if (state.selectedKey !== k && state.hoveredKey !== k) {
+                  m.material.emissive.copy(sc);
+                  m.material.emissiveIntensity = pulse;
+                }
+              });
+            }
+          });
+        }
+
+        // ---- LIVE SCROLLING TELEMETRY WAVEFORM & VITALS ----
+        if (state.activeProcess === 'circulation') {
+          const ph = beatPhase < 0.12 ? 'Atrial Systole (P wave)'
+            : beatPhase < 0.32 ? 'Ventricular Systole • "Lub" (Ejection)'
+            : beatPhase < 0.44 ? 'Aortic Valve Closure • "Dub"'
+            : 'Diastolic Filling & Coronary Flow';
+          const co = (state.bpm * 0.072).toFixed(1);
+          updateLiveTelemetryDOM(t, 'circulation', ph, `ECG ${state.bpm} BPM · BP 120/80 · SpO₂ 98% · CO ${co} L/m`, ecg);
+        } else if (state.activeProcess === 'breathing') {
+          const mv = (state.respRate * 0.5).toFixed(1);
+          updateLiveTelemetryDOM(t, 'breathing', bk.phase, `RR ${state.respRate}/min · TV 500 mL · MV ${mv} L/m · PaO₂ 95`, bk.flow);
+        } else if (state.activeProcess === 'digestion') {
+          const gi = (t * 0.12) % 1;
+          const ph = gi < 0.15 ? 'Swallowing • Esophageal Peristalsis'
+            : gi < 0.34 ? 'Gastric Churning • Acid pH 1.5'
+            : gi < 0.52 ? 'Bile & Enzyme Mixing • Duodenum pH 6.8'
+            : gi < 0.78 ? 'Villi Nutrient Absorption → Portal Vein'
+            : 'Colon Water Recovery & Compaction';
+          updateLiveTelemetryDOM(t, 'digestion', ph, `Peristalsis Active · Transit ~24–36h · ~90% Absorbed`, Math.sin(t * 2.4) * 0.55 + Math.sin(t * 5.1) * 0.2);
+        } else if (state.activeProcess === 'nerves') {
+          const ap = ((t * 2.2) % 1);
+          const spike = Math.exp(-Math.pow((ap - 0.25) / 0.045, 2)) * 1.0 - Math.exp(-Math.pow((ap - 0.36) / 0.07, 2)) * 0.35;
+          const ph = ap < 0.30 ? 'Sensory → Cortex Afferent Volley'
+            : ap < 0.55 ? 'Synaptic Integration (Brain & Cord)'
+            : 'Descending Motor Impulse (-70 → +30 mV)';
+          updateLiveTelemetryDOM(t, 'nerves', ph, `Conduction ~100 m/s · Myelinated Saltatory`, spike);
+        } else if (state.activeProcess === 'renal') {
+          const fp = Math.round((window.liveProc.fillPct || 0.35) * 100);
+          const ph = fp > 88 ? 'Bladder Near Full • Voiding Reflex'
+            : 'Glomerular Ultrafiltration & Ureter Pulses';
+          updateLiveTelemetryDOM(t, 'renal', ph, `GFR ~125 mL/min · Bladder Fill ${fp}%`, (fp / 100) * 1.4 - 0.7);
+        } else if (state.activeProcess === 'immune') {
+          const ph = Math.sin(t * 0.6) > 0 ? 'Lymph Node Screening & Interstitial Drain' : 'Leukocyte Patrol & Pathogen Clearance';
+          updateLiveTelemetryDOM(t, 'immune', ph, `WBC ~7,000/µL · Lymph ~3 L/day Returned`, Math.sin(t * 1.8) * 0.35 + Math.cos(t * 3.9) * 0.25);
         }
       }
     }
@@ -2945,86 +3319,243 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
   });
 }
 
-/* ===================== LIVE 3D PROCESS PARTICLE & SPLINE OVERLAY ===================== */
-function getProcessSplines(processId, sex) {
-  const s = sex === 'female' ? 0.925 : 1.0;
-  const V = (x, y, z) => new THREE.Vector3(x, y * s, z);
-  const specs = [];
-
-  if (processId === 'circulation') {
-    // Oxygenated arterial crimson streams from left ventricle -> whole body
-    specs.push(
-      { color: 0xff2a48, count: 6, speed: 0.42, size: 0.013, pts: [V(0.025, 1.26, 0.04), V(0.01, 1.36, 0.02), V(-0.02, 1.47, 0.015), V(-0.03, 1.59, 0.01)] },
-      { color: 0xff2a48, count: 6, speed: 0.42, size: 0.013, pts: [V(0.025, 1.26, 0.04), V(0.02, 1.36, 0.02), V(0.03, 1.47, 0.015), V(0.03, 1.59, 0.01)] },
-      { color: 0xff2a48, count: 10, speed: 0.36, size: 0.014, pts: [V(0.025, 1.26, 0.04), V(0.01, 1.34, 0.01), V(0.0, 1.15, -0.02), V(-0.04, 0.88, 0.0), V(-0.085, 0.48, 0.01), V(-0.09, 0.09, 0.03)] },
-      { color: 0xff2a48, count: 10, speed: 0.36, size: 0.014, pts: [V(0.025, 1.26, 0.04), V(0.01, 1.34, 0.01), V(0.0, 1.15, -0.02), V(0.04, 0.88, 0.0), V(0.085, 0.48, 0.01), V(0.09, 0.09, 0.03)] },
-      { color: 0xff2a48, count: 7, speed: 0.38, size: 0.012, pts: [V(0.02, 1.33, 0.02), V(-0.15, 1.39, 0.0), V(-0.22, 1.15, 0.01), V(-0.26, 0.89, 0.02)] },
-      { color: 0xff2a48, count: 7, speed: 0.38, size: 0.012, pts: [V(0.02, 1.33, 0.02), V(0.15, 1.39, 0.0), V(0.22, 1.15, 0.01), V(0.26, 0.89, 0.02)] },
-      // Deoxygenated venous cobalt return streams -> right atrium
-      { color: 0x2563eb, count: 9, speed: 0.32, size: 0.013, pts: [V(-0.105, 0.09, 0.02), V(-0.10, 0.48, 0.0), V(-0.055, 0.88, 0.01), V(-0.025, 1.10, 0.02), V(-0.015, 1.26, 0.05)] },
-      { color: 0x2563eb, count: 9, speed: 0.32, size: 0.013, pts: [V(0.105, 0.09, 0.02), V(0.10, 0.48, 0.0), V(0.055, 0.88, 0.01), V(-0.02, 1.10, 0.02), V(-0.015, 1.26, 0.05)] },
-      { color: 0x2563eb, count: 5, speed: 0.36, size: 0.012, pts: [V(-0.04, 1.56, 0.0), V(-0.035, 1.44, 0.01), V(-0.02, 1.32, 0.04), V(-0.01, 1.26, 0.05)] },
-      // Pulmonary gas-exchange loops
-      { color: 0xa855f7, count: 5, speed: 0.55, size: 0.013, pts: [V(0.0, 1.28, 0.05), V(-0.08, 1.32, 0.02), V(-0.09, 1.24, 0.02), V(0.025, 1.26, 0.04)] },
-      { color: 0xa855f7, count: 5, speed: 0.55, size: 0.013, pts: [V(0.0, 1.28, 0.05), V(0.08, 1.32, 0.02), V(0.09, 1.24, 0.02), V(0.025, 1.26, 0.04)] }
-    );
-  } else if (processId === 'breathing') {
-    // Cyan O2 inhalation -> bronchi -> lungs
-    specs.push(
-      { color: 0x22d3ee, count: 7, speed: 0.38, size: 0.014, pts: [V(0.0, 1.54, 0.09), V(0.0, 1.45, 0.035), V(0.0, 1.36, 0.02), V(-0.06, 1.30, 0.02), V(-0.095, 1.23, 0.01)] },
-      { color: 0x22d3ee, count: 7, speed: 0.38, size: 0.014, pts: [V(0.0, 1.54, 0.09), V(0.0, 1.45, 0.035), V(0.0, 1.36, 0.02), V(0.06, 1.30, 0.02), V(0.095, 1.23, 0.01)] },
-      // Violet-rose CO2 exhalation back up
-      { color: 0xf472b6, count: 6, speed: 0.34, size: 0.013, pts: [V(-0.085, 1.21, 0.03), V(-0.05, 1.29, 0.03), V(0.008, 1.37, 0.028), V(0.008, 1.46, 0.045), V(0.0, 1.55, 0.10)] },
-      { color: 0xf472b6, count: 6, speed: 0.34, size: 0.013, pts: [V(0.085, 1.21, 0.03), V(0.05, 1.29, 0.03), V(-0.008, 1.37, 0.028), V(-0.008, 1.46, 0.045), V(0.0, 1.55, 0.10)] }
-    );
-  } else if (processId === 'digestion') {
-    // Golden food bolus -> stomach -> small intestine -> colon
-    specs.push(
-      { color: 0xfbbf24, count: 16, speed: 0.18, size: 0.016, pts: [
-        V(0.0, 1.50, 0.07), V(0.0, 1.38, -0.005), V(0.0, 1.20, -0.005),
-        V(0.045, 1.12, 0.04), V(0.07, 1.07, 0.045), V(0.015, 1.04, 0.02),
-        V(-0.04, 0.99, 0.05), V(0.05, 0.97, 0.05), V(-0.03, 0.93, 0.05), V(0.04, 0.91, 0.045),
-        V(-0.085, 0.91, 0.03), V(-0.085, 1.04, 0.035), V(0.0, 1.06, 0.055),
-        V(0.085, 1.04, 0.035), V(0.085, 0.91, 0.03), V(0.02, 0.85, 0.0), V(0.0, 0.81, -0.01)
-      ] },
-      // Liver bile & pancreatic enzyme green pulses
-      { color: 0x22c55e, count: 5, speed: 0.35, size: 0.012, pts: [V(-0.08, 1.14, 0.05), V(-0.045, 1.09, 0.04), V(0.0, 1.04, 0.025)] },
-      { color: 0x34d399, count: 6, speed: 0.30, size: 0.011, pts: [V(0.02, 0.96, 0.055), V(-0.01, 1.05, 0.035), V(-0.07, 1.14, 0.045)] }
-    );
-  } else if (processId === 'nerves') {
-    // Electric-lime motor action potentials downward
-    specs.push(
-      { color: 0xc2f03c, count: 8, speed: 0.58, size: 0.013, pts: [V(0.0, 1.60, 0.01), V(0.0, 1.48, -0.02), V(0.0, 1.24, -0.04), V(0.0, 0.92, -0.035), V(-0.08, 0.52, -0.01), V(-0.09, 0.08, 0.01)] },
-      { color: 0xc2f03c, count: 8, speed: 0.58, size: 0.013, pts: [V(0.0, 1.60, 0.01), V(0.0, 1.48, -0.02), V(0.0, 1.24, -0.04), V(0.0, 0.92, -0.035), V(0.08, 0.52, -0.01), V(0.09, 0.08, 0.01)] },
-      { color: 0xc2f03c, count: 6, speed: 0.65, size: 0.012, pts: [V(0.0, 1.40, -0.02), V(-0.15, 1.38, -0.01), V(-0.22, 1.14, 0.0), V(-0.26, 0.88, 0.01)] },
-      { color: 0xc2f03c, count: 6, speed: 0.65, size: 0.012, pts: [V(0.0, 1.40, -0.02), V(0.15, 1.38, -0.01), V(0.22, 1.14, 0.0), V(0.26, 0.88, 0.01)] },
-      // Ascending cyan sensory return
-      { color: 0x38bdf8, count: 7, speed: 0.54, size: 0.011, pts: [V(0.27, 0.89, 0.02), V(0.16, 1.37, 0.0), V(0.01, 1.48, -0.01), V(0.02, 1.60, 0.02)] },
-      { color: 0x38bdf8, count: 8, speed: 0.54, size: 0.011, pts: [V(-0.10, 0.09, 0.02), V(-0.08, 0.55, 0.0), V(-0.01, 0.95, -0.03), V(-0.01, 1.48, -0.015), V(-0.02, 1.60, 0.02)] }
-    );
-  } else if (processId === 'renal') {
-    // Crimson blood in -> kidneys -> gold urine down ureters -> bladder
-    specs.push(
-      { color: 0xff3b5c, count: 5, speed: 0.42, size: 0.013, pts: [V(0.0, 1.18, 0.0), V(-0.02, 1.07, -0.01), V(-0.068, 1.06, -0.02)] },
-      { color: 0xff3b5c, count: 5, speed: 0.42, size: 0.013, pts: [V(0.0, 1.18, 0.0), V(0.02, 1.09, -0.01), V(0.068, 1.08, -0.02)] },
-      { color: 0xfacc15, count: 6, speed: 0.28, size: 0.014, pts: [V(-0.065, 1.04, -0.01), V(-0.055, 0.94, 0.0), V(-0.025, 0.86, 0.03), V(0.0, 0.84, 0.045)] },
-      { color: 0xfacc15, count: 6, speed: 0.28, size: 0.014, pts: [V(0.065, 1.06, -0.01), V(0.055, 0.95, 0.0), V(0.025, 0.86, 0.03), V(0.0, 0.84, 0.045)] }
-    );
-  } else if (processId === 'immune') {
-    // Violet-cyan leukocyte surveillance loops via thymus, spleen & systemic vessels
-    specs.push(
-      { color: 0xa78bfa, count: 8, speed: 0.28, size: 0.014, pts: [V(0.0, 1.36, 0.04), V(0.095, 1.11, 0.02), V(0.04, 0.92, 0.02), V(-0.04, 0.92, 0.02), V(-0.02, 1.24, 0.04), V(0.0, 1.36, 0.04)] },
-      { color: 0x38bdf8, count: 7, speed: 0.30, size: 0.013, pts: [V(0.0, 1.36, 0.04), V(-0.03, 1.54, 0.02), V(0.03, 1.54, 0.02), V(0.0, 1.36, 0.04)] },
-      { color: 0xa78bfa, count: 9, speed: 0.25, size: 0.013, pts: [V(0.095, 1.11, 0.02), V(0.09, 0.48, 0.01), V(0.09, 0.12, 0.03), V(-0.09, 0.12, 0.03), V(-0.09, 0.48, 0.01), V(0.0, 1.24, 0.03)] }
-    );
-  }
-  return specs;
+/* ===================== PHOTOREALISTIC LANDMARK-LOCKED 3D PROCESS ENGINE ===================== */
+function makeSoftGlowTexture(stops) {
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  stops.forEach(([off, col]) => g.addColorStop(off, col));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.needsUpdate = true;
+  return tex;
 }
 
-function ProcessFlowOverlay({ sex }) {
+// Authentic biconcave discoid human Red Blood Cell (Erythrocyte) LatheGeometry
+function makeErythrocyteGeometry() {
+  const pts = [];
+  const rMax = 0.0082;
+  for (let i = 0; i <= 14; i++) {
+    const a = (i / 14) * Math.PI; // top pole -> rim -> bottom pole
+    const sinA = Math.sin(a);
+    const cosA = Math.cos(a);
+    // Classic Evans-Fung biconcave thickness approximation
+    const r = rMax * sinA;
+    const h = 0.0031 * cosA * (0.28 + 0.92 * sinA * sinA);
+    pts.push(new THREE.Vector2(Math.max(0.0002, r), h));
+  }
+  const geo = new THREE.LatheGeometry(pts, 14);
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+function lmCenter(lm, key, fx, fy, fz, s) {
+  if (lm && lm[key]) return lm[key].center.clone();
+  return new THREE.Vector3(fx, fy * s, fz);
+}
+function lmPoint(lm, key, tx, ty, tz, fx, fy, fz, s) {
+  if (lm && lm[key]) {
+    const b = lm[key];
+    return new THREE.Vector3(
+      b.min.x + b.size.x * tx,
+      b.min.y + b.size.y * ty,
+      b.min.z + b.size.z * tz
+    );
+  }
+  return new THREE.Vector3(fx, fy * s, fz);
+}
+
+function buildRealisticProcessConfig(processId, lm, sex) {
+  const s = sex === 'female' ? 0.925 : 1.0;
+  const C = (k, x, y, z) => lmCenter(lm, k, x, y, z, s);
+  const P = (k, tx, ty, tz, x, y, z) => lmPoint(lm, k, tx, ty, tz, x, y, z, s);
+
+  const heart = C('heart', 0.015, 1.25, 0.03);
+  const aortaTop = P('aorta', 0.5, 0.92, 0.55, 0.01, 1.35, 0.02);
+  const aortaMid = P('aorta', 0.5, 0.45, 0.4, 0.0, 1.15, -0.02);
+  const aortaBot = P('aorta', 0.5, 0.08, 0.5, 0.0, 0.92, -0.01);
+  const svcTop = P('vena_cava_superior', 0.5, 0.85, 0.5, -0.02, 1.38, 0.02);
+  const ivcBot = P('vena_cava_inferior', 0.5, 0.12, 0.5, -0.02, 0.92, 0.0);
+  const lungL = C('lung_l', 0.085, 1.27, 0.01);
+  const lungR = C('lung_r', -0.085, 1.27, 0.01);
+  const brain = C('brain', 0.0, 1.59, 0.01);
+  const brainstem = C('brainstem', 0.0, 1.48, -0.01);
+  const tracheaTop = P('trachea', 0.5, 0.92, 0.55, 0.0, 1.45, 0.03);
+  const tracheaCarina = P('trachea', 0.5, 0.08, 0.5, 0.0, 1.34, 0.02);
+  const mouth = P('pharynx', 0.5, 0.65, 0.95, 0.0, 1.52, 0.09);
+  const handL = C('hand_l', 0.28, 0.88, 0.02);
+  const handR = C('hand_r', -0.28, 0.88, 0.02);
+  const shoulderL = C('shoulder_l', 0.17, 1.39, 0.0);
+  const shoulderR = C('shoulder_r', -0.17, 1.39, 0.0);
+  const footL = C('foot_l', 0.09, 0.07, 0.02);
+  const footR = C('foot_r', -0.09, 0.07, 0.02);
+  const kneeL = C('knee_l', 0.09, 0.48, 0.01);
+  const kneeR = C('knee_r', -0.09, 0.48, 0.01);
+  const hipL = C('hip_l', 0.09, 0.88, 0.0);
+  const hipR = C('hip_r', -0.09, 0.88, 0.0);
+
+  const streams = [];
+  const clouds = [];
+  let bladder = null;
+
+  if (processId === 'circulation') {
+    // True biconcave erythrocytes streaming inside real aorta, carotids, limbs, venae cavae & pulmonary gas-exchange!
+    const lvOut = heart.clone().add(new THREE.Vector3(0.018, 0.015, 0.01));
+    const raIn = heart.clone().add(new THREE.Vector3(-0.022, 0.01, 0.015));
+    const rvOut = heart.clone().add(new THREE.Vector3(0.0, 0.025, 0.025));
+
+    streams.push(
+      // Arterial oxygenated crimson (bright HbO2)
+      { kind: 'rbc', color: 0xcf142b, count: 10, speed: 0.34, size: 1.0, pts: [lvOut, aortaTop, C('carotid_l', 0.03, 1.47, 0.015), P('brain', 0.65, 0.45, 0.5, 0.035, 1.59, 0.01)] },
+      { kind: 'rbc', color: 0xcf142b, count: 10, speed: 0.34, size: 1.0, pts: [lvOut, aortaTop, C('carotid_r', -0.03, 1.47, 0.015), P('brain', 0.35, 0.45, 0.5, -0.035, 1.59, 0.01)] },
+      { kind: 'rbc', color: 0xcf142b, count: 18, speed: 0.28, size: 1.05, pts: [lvOut, aortaTop, aortaMid, aortaBot, hipL, kneeL, footL] },
+      { kind: 'rbc', color: 0xcf142b, count: 18, speed: 0.28, size: 1.05, pts: [lvOut, aortaTop, aortaMid, aortaBot, hipR, kneeR, footR] },
+      { kind: 'rbc', color: 0xcf142b, count: 11, speed: 0.30, size: 0.95, pts: [lvOut, aortaTop, shoulderL, C('elbow_l', 0.22, 1.13, 0.0), handL] },
+      { kind: 'rbc', color: 0xcf142b, count: 11, speed: 0.30, size: 0.95, pts: [lvOut, aortaTop, shoulderR, C('elbow_r', -0.22, 1.13, 0.0), handR] },
+      // Venous deoxygenated dark blue-burgundy returning to Right Atrium
+      { kind: 'rbc', color: 0x2b55a8, count: 15, speed: 0.24, size: 0.98, pts: [footL.clone().add(new THREE.Vector3(0.012, 0, -0.01)), kneeL.clone().add(new THREE.Vector3(0.012, 0, -0.01)), hipL.clone().add(new THREE.Vector3(0.01, 0, -0.008)), ivcBot, raIn] },
+      { kind: 'rbc', color: 0x2b55a8, count: 15, speed: 0.24, size: 0.98, pts: [footR.clone().add(new THREE.Vector3(-0.012, 0, -0.01)), kneeR.clone().add(new THREE.Vector3(-0.012, 0, -0.01)), hipR.clone().add(new THREE.Vector3(-0.01, 0, -0.008)), ivcBot, raIn] },
+      { kind: 'rbc', color: 0x2b55a8, count: 9, speed: 0.26, size: 0.92, pts: [P('brain', 0.3, 0.35, 0.45, -0.04, 1.57, 0.0), svcTop, raIn] },
+      // Pulmonary loop: transitions visually from dark venous blue -> bright oxygenated red across lungs!
+      { kind: 'rbc', color: 0x3b66c4, endColor: 0xe61c34, count: 9, speed: 0.36, size: 0.98, pts: [rvOut, lungL.clone().add(new THREE.Vector3(-0.02, 0.02, 0.01)), lungL, lvOut] },
+      { kind: 'rbc', color: 0x3b66c4, endColor: 0xe61c34, count: 9, speed: 0.36, size: 0.98, pts: [rvOut, lungR.clone().add(new THREE.Vector3(0.02, 0.02, 0.01)), lungR, lvOut] }
+    );
+    // Subtle capillary blush shimmer inside lungs & heart valves
+    clouds.push(
+      { kind: 'alveoli', center: lungL, spread: new THREE.Vector3(0.055, 0.11, 0.065), count: 18, color: 0xff4d6d, size: 0.022 },
+      { kind: 'alveoli', center: lungR, spread: new THREE.Vector3(0.055, 0.11, 0.065), count: 18, color: 0xff4d6d, size: 0.022 }
+    );
+  } else if (processId === 'breathing') {
+    // True bidirectional breath-synced translucent airflow wisps + deep alveolar O2 <-> CO2 shimmer!
+    const lApex = P('lung_l', 0.45, 0.72, 0.55, 0.075, 1.31, 0.015);
+    const lMid = P('lung_l', 0.55, 0.42, 0.55, 0.095, 1.24, 0.02);
+    const lBase = P('lung_l', 0.60, 0.16, 0.55, 0.105, 1.17, 0.015);
+    const rApex = P('lung_r', 0.55, 0.72, 0.55, -0.075, 1.31, 0.015);
+    const rMid = P('lung_r', 0.45, 0.42, 0.55, -0.095, 1.24, 0.02);
+    const rBase = P('lung_r', 0.40, 0.16, 0.55, -0.105, 1.17, 0.015);
+    const nostril = mouth.clone().add(new THREE.Vector3(0, 0.025, 0.03));
+
+    streams.push(
+      { kind: 'air', count: 14, size: 0.032, pts: [nostril, mouth, tracheaTop, tracheaCarina, lApex, lMid] },
+      { kind: 'air', count: 14, size: 0.032, pts: [nostril, mouth, tracheaTop, tracheaCarina, lMid, lBase] },
+      { kind: 'air', count: 14, size: 0.032, pts: [nostril, mouth, tracheaTop, tracheaCarina, rApex, rMid] },
+      { kind: 'air', count: 14, size: 0.032, pts: [nostril, mouth, tracheaTop, tracheaCarina, rMid, rBase] }
+    );
+    // Hundreds of soft translucent alveolar shimmer spots diffusing inside BOTH lungs!
+    clouds.push(
+      { kind: 'alveoli', center: lungL, spread: new THREE.Vector3(0.068, 0.125, 0.072), count: 38, color: 0x38bdf8, altColor: 0xf9a8d4, size: 0.028 },
+      { kind: 'alveoli', center: lungR, spread: new THREE.Vector3(0.068, 0.125, 0.072), count: 38, color: 0x38bdf8, altColor: 0xf9a8d4, size: 0.028 }
+    );
+  } else if (processId === 'digestion') {
+    const esoTop = P('esophagus', 0.5, 0.92, 0.5, 0.0, 1.41, 0.0);
+    const esoMid = C('esophagus', 0.0, 1.29, -0.005);
+    const stTop = P('stomach', 0.35, 0.88, 0.55, 0.025, 1.14, 0.03);
+    const stMid = C('stomach', 0.055, 1.09, 0.04);
+    const stBot = P('stomach', 0.72, 0.14, 0.55, 0.02, 1.04, 0.03);
+    const duo = P('small_intestine', 0.35, 0.88, 0.55, -0.025, 1.04, 0.035);
+    const si = lm && lm['small_intestine'];
+    const co = lm && lm['colon'];
+    const siPt = (tx, ty, tz) => si ? P('small_intestine', tx, ty, tz, 0, 0.96, 0.04) : new THREE.Vector3((tx - 0.5) * 0.14, (0.90 + ty * 0.13) * s, 0.045);
+    const coPt = (tx, ty, tz) => co ? P('colon', tx, ty, tz, 0, 0.98, 0.035) : new THREE.Vector3((tx - 0.5) * 0.18, (0.88 + ty * 0.19) * s, 0.04);
+
+    // Continuous bolus/chyme transforming color realistically along GI tract!
+    streams.push(
+      { kind: 'chyme', count: 36, speed: 0.11, size: 0.026, pts: [
+        mouth, esoTop, esoMid, stTop, stMid, stBot, duo,
+        siPt(0.75, 0.72, 0.6), siPt(0.22, 0.56, 0.6), siPt(0.76, 0.38, 0.6), siPt(0.28, 0.20, 0.58), siPt(0.68, 0.15, 0.55),
+        coPt(0.14, 0.20, 0.5), coPt(0.14, 0.82, 0.55), coPt(0.50, 0.88, 0.65), coPt(0.86, 0.82, 0.55),
+        coPt(0.86, 0.22, 0.5), coPt(0.52, 0.08, 0.42)
+      ] },
+      // Emerald bile droplets secreting from gallbladder / liver -> duodenum
+      { kind: 'droplet', color: 0x34d399, count: 10, speed: 0.26, size: 0.017, pts: [C('gallbladder', -0.055, 1.09, 0.04), P('liver', 0.38, 0.18, 0.55, -0.045, 1.07, 0.04), duo] },
+      // Pancreatic enzyme droplets -> duodenum
+      { kind: 'droplet', color: 0xbef264, count: 9, speed: 0.28, size: 0.016, pts: [C('pancreas', 0.015, 1.06, 0.01), duo] },
+      // Shimmering absorbed nutrient particles traveling via hepatic portal vein -> liver!
+      { kind: 'droplet', color: 0xfde047, count: 16, speed: 0.22, size: 0.014, pts: [siPt(0.5, 0.55, 0.55), siPt(0.38, 0.80, 0.5), P('liver', 0.45, 0.35, 0.55, -0.05, 1.12, 0.03)] }
+    );
+    // Swirling gastric liquid turbulence inside stomach lumen
+    clouds.push(
+      { kind: 'chymeSwirl', center: stMid, spread: new THREE.Vector3(0.035, 0.042, 0.030), count: 22, color: 0xf59e0b, altColor: 0xfde047, size: 0.022 }
+    );
+  } else if (processId === 'nerves') {
+    const cordMid = P('spinal_cord', 0.5, 0.52, 0.5, 0.0, 1.22, -0.035);
+    const cordBot = P('spinal_cord', 0.5, 0.08, 0.5, 0.0, 0.94, -0.035);
+    // Fast bioelectric action-potential sparks + fading tails (NOT clunky marbles!)
+    streams.push(
+      { kind: 'spark', color: 0xe0f2fe, tail: 0x00e5ff, count: 9, speed: 0.58, size: 0.028, pts: [brain, brainstem, cordMid, shoulderL, C('elbow_l', 0.22, 1.13, 0.0), handL] },
+      { kind: 'spark', color: 0xe0f2fe, tail: 0x00e5ff, count: 9, speed: 0.58, size: 0.028, pts: [brain, brainstem, cordMid, shoulderR, C('elbow_r', -0.22, 1.13, 0.0), handR] },
+      { kind: 'spark', color: 0xfef9c3, tail: 0x84cc16, count: 11, speed: 0.52, size: 0.028, pts: [brain, brainstem, cordMid, cordBot, hipL, kneeL, footL] },
+      { kind: 'spark', color: 0xfef9c3, tail: 0x84cc16, count: 11, speed: 0.52, size: 0.028, pts: [brain, brainstem, cordMid, cordBot, hipR, kneeR, footR] },
+      // Ascending sensory feedback from fingertips & feet -> brain!
+      { kind: 'spark', color: 0xffffff, tail: 0x38bdf8, count: 8, speed: 0.62, size: 0.025, pts: [handL, shoulderL, brainstem, brain.clone().add(new THREE.Vector3(0.02, 0.02, 0.01))] },
+      { kind: 'spark', color: 0xffffff, tail: 0x38bdf8, count: 9, speed: 0.56, size: 0.025, pts: [footR, kneeR, hipR, cordBot, cordMid, brainstem, brain.clone().add(new THREE.Vector3(-0.02, 0.02, 0.01))] }
+    );
+    // Live organic cortical synaptic burst sparkles inside real brain bounding box
+    clouds.push(
+      { kind: 'synapse', center: brain, spread: new THREE.Vector3(0.068, 0.055, 0.072), count: 34, color: 0x00e5ff, altColor: 0xffffff, size: 0.024 }
+    );
+  } else if (processId === 'renal') {
+    const kidL = C('kidney_l', 0.062, 1.07, -0.02);
+    const kidR = C('kidney_r', -0.062, 1.08, -0.02);
+    const uMidL = C('ureter_l', 0.045, 0.94, 0.005);
+    const uMidR = C('ureter_r', -0.045, 0.94, 0.005);
+    const bl = C('bladder', 0.0, 0.84, 0.045);
+
+    streams.push(
+      // Arterial erythrocytes feeding both kidneys
+      { kind: 'rbc', color: 0xd91a34, count: 8, speed: 0.36, size: 0.92, pts: [aortaTop, aortaMid, kidL] },
+      { kind: 'rbc', color: 0xd91a34, count: 8, speed: 0.36, size: 0.92, pts: [aortaTop, aortaMid, kidR] },
+      // Golden translucent peristaltic urine pulses down ureters into filling bladder
+      { kind: 'droplet', color: 0xfacc15, count: 9, speed: 0.24, size: 0.018, pts: [kidL.clone().add(new THREE.Vector3(-0.01, -0.015, 0.01)), uMidL, bl] },
+      { kind: 'droplet', color: 0xfacc15, count: 9, speed: 0.24, size: 0.018, pts: [kidR.clone().add(new THREE.Vector3(0.01, -0.015, 0.01)), uMidR, bl] }
+    );
+    // Ultrafiltration shimmer inside both real kidneys!
+    clouds.push(
+      { kind: 'alveoli', center: kidL, spread: new THREE.Vector3(0.026, 0.042, 0.024), count: 20, color: 0x38bdf8, altColor: 0xfacc15, size: 0.018 },
+      { kind: 'alveoli', center: kidR, spread: new THREE.Vector3(0.026, 0.042, 0.024), count: 20, color: 0x38bdf8, altColor: 0xfacc15, size: 0.018 }
+    );
+    bladder = { center: bl, maxR: lm && lm['bladder'] ? Math.min(0.036, Math.max(0.022, lm['bladder'].size.x * 0.38)) : 0.028 };
+  } else if (processId === 'immune') {
+    const thymus = C('thymus', 0.0, 1.33, 0.04);
+    const spleen = C('spleen', 0.092, 1.11, -0.01);
+    const neckL = new THREE.Vector3(0.035, 1.44 * s, 0.02);
+    const neckR = new THREE.Vector3(-0.035, 1.44 * s, 0.02);
+
+    streams.push(
+      // Slow opalescent amber-aqua lymph rising from legs -> cisterna chyli -> thoracic duct -> subclavian
+      { kind: 'droplet', color: 0xa7f3d0, count: 14, speed: 0.16, size: 0.018, pts: [footL, kneeL, hipL, aortaBot, spleen, thymus] },
+      { kind: 'droplet', color: 0xa7f3d0, count: 14, speed: 0.16, size: 0.018, pts: [footR, kneeR, hipR, aortaBot, thymus] },
+      // Patrolling amoeboid White Blood Cells (leukocytes)
+      { kind: 'wbc', color: 0xe0e7ff, count: 8, speed: 0.22, size: 0.017, pts: [thymus, shoulderL, handL, shoulderL, neckL, neckR, shoulderR, thymus] },
+      { kind: 'wbc', color: 0xc4b5fd, count: 9, speed: 0.20, size: 0.017, pts: [spleen, hipL, kneeL, hipR, aortaBot, thymus, spleen] }
+    );
+    // Lymph node beacon clusters at neck, axilla, chest (thymus), spleen, groin
+    clouds.push(
+      { kind: 'nodes', center: thymus, spread: new THREE.Vector3(0.025, 0.025, 0.025), count: 8, color: 0x38bdf8, altColor: 0xa78bfa, size: 0.034 },
+      { kind: 'nodes', center: spleen, spread: new THREE.Vector3(0.030, 0.032, 0.028), count: 10, color: 0xa78bfa, altColor: 0x34d399, size: 0.032 },
+      { kind: 'nodes', center: neckL, spread: new THREE.Vector3(0.012, 0.03, 0.012), count: 5, color: 0x67e8f9, altColor: 0xc4b5fd, size: 0.026 },
+      { kind: 'nodes', center: neckR, spread: new THREE.Vector3(0.012, 0.03, 0.012), count: 5, color: 0x67e8f9, altColor: 0xc4b5fd, size: 0.026 },
+      { kind: 'nodes', center: hipL, spread: new THREE.Vector3(0.025, 0.02, 0.02), count: 5, color: 0x6ee7b7, altColor: 0xa78bfa, size: 0.026 },
+      { kind: 'nodes', center: hipR, spread: new THREE.Vector3(0.025, 0.02, 0.02), count: 5, color: 0x6ee7b7, altColor: 0xa78bfa, size: 0.026 }
+    );
+  }
+  return { streams, clouds, bladder };
+}
+
+function ProcessFlowOverlay({ sex, landmarks }) {
   const [, forceTick] = useState(0);
   const timeRef = useRef(0);
-  const meshesRef = useRef([]);
+  const streamRefs = useRef([]);
+  const cloudRefs = useRef([]);
+  const bladderRef = useRef(null);
+  const tmpVec = useMemo(() => new THREE.Vector3(), []);
+  const tmpTan = useMemo(() => new THREE.Vector3(), []);
+  const tmpColA = useMemo(() => new THREE.Color(), []);
+  const tmpColB = useMemo(() => new THREE.Color(), []);
+  const tmpQuat = useMemo(() => new THREE.Quaternion(), []);
+  const zAxis = useMemo(() => new THREE.Vector3(0, 0, 1), []);
 
   useEffect(() => {
     const cb = () => forceTick(t => t + 1);
@@ -3032,77 +3563,287 @@ function ProcessFlowOverlay({ sex }) {
     return () => listeners.delete(cb);
   }, []);
 
-  const activeProc = state.activeProcess;
-  const pack = useMemo(() => {
-    if (!activeProc) return null;
-    const specs = getProcessSplines(activeProc, sex);
-    return specs.map(sp => {
-      const curve = new THREE.CatmullRomCurve3(sp.pts);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(24, sp.pts.length * 8), 0.0045, 6, false);
-      const sphereGeo = new THREE.SphereGeometry(sp.size, 10, 10);
-      return { ...sp, curve, tubeGeo, sphereGeo };
-    });
-  }, [activeProc, sex]);
+  const assets = useMemo(() => {
+    const rbcGeo = makeErythrocyteGeometry();
+    const dropGeo = new THREE.SphereGeometry(0.5, 10, 10);
+    const wbcGeo = new THREE.IcosahedronGeometry(0.55, 1);
+    const airTex = makeSoftGlowTexture([[0, 'rgba(200,248,255,0.72)'], [0.35, 'rgba(56,189,248,0.34)'], [1, 'rgba(0,180,255,0)']]);
+    const sparkTex = makeSoftGlowTexture([[0, 'rgba(255,255,255,0.95)'], [0.25, 'rgba(120,235,255,0.65)'], [1, 'rgba(0,229,255,0)']]);
+    const mistTex = makeSoftGlowTexture([[0, 'rgba(255,255,255,0.75)'], [0.45, 'rgba(255,255,255,0.22)'], [1, 'rgba(255,255,255,0)']]);
+    return { rbcGeo, dropGeo, wbcGeo, airTex, sparkTex, mistTex };
+  }, []);
 
   useEffect(() => {
     return () => {
-      if (pack) {
-        pack.forEach(p => { p.tubeGeo.dispose(); p.sphereGeo.dispose(); });
+      assets.rbcGeo.dispose(); assets.dropGeo.dispose(); assets.wbcGeo.dispose();
+      assets.airTex.dispose(); assets.sparkTex.dispose(); assets.mistTex.dispose();
+    };
+  }, [assets]);
+
+  const activeProc = state.activeProcess;
+  const pack = useMemo(() => {
+    if (!activeProc) return null;
+    const cfg = buildRealisticProcessConfig(activeProc, landmarks, sex);
+    const builtStreams = cfg.streams.map(sp => {
+      const curve = new THREE.CatmullRomCurve3(sp.pts);
+      const isFinePath = sp.kind === 'spark' || sp.kind === 'air' || sp.kind === 'chyme';
+      const tubeGeo = isFinePath
+        ? new THREE.TubeGeometry(curve, Math.max(28, sp.pts.length * 8), sp.kind === 'chyme' ? 0.006 : 0.0022, 6, false)
+        : null;
+      return { ...sp, curve, tubeGeo };
+    });
+    const builtClouds = cfg.clouds.map(cl => {
+      const pts = [];
+      for (let i = 0; i < cl.count; i++) {
+        pts.push({
+          ox: (Math.random() - 0.5) * 2 * cl.spread.x,
+          oy: (Math.random() - 0.5) * 2 * cl.spread.y,
+          oz: (Math.random() - 0.5) * 2 * cl.spread.z,
+          ph: Math.random() * Math.PI * 2,
+          spd: 0.7 + Math.random() * 0.9
+        });
       }
+      return { ...cl, pts };
+    });
+    return { streams: builtStreams, clouds: builtClouds, bladder: cfg.bladder };
+  }, [activeProc, landmarks, sex]);
+
+  useEffect(() => {
+    return () => {
+      if (pack) pack.streams.forEach(s => s.tubeGeo && s.tubeGeo.dispose());
     };
   }, [pack]);
 
   useFrame((_, rawDt) => {
     if (!pack) return;
     if (state.physiologyPlaying) {
-      const bpmBoost = state.activeProcess === 'circulation' ? (state.bpm / 72)
-        : state.activeProcess === 'breathing' ? (state.respRate / 16) : 1.0;
-      timeRef.current += Math.min(rawDt, 0.05) * state.processSpeed * bpmBoost;
+      timeRef.current += Math.min(rawDt, 0.05) * state.processSpeed;
     }
     const t = timeRef.current;
-    let idx = 0;
-    pack.forEach(p => {
-      for (let i = 0; i < p.count; i++) {
-        const m = meshesRef.current[idx++];
-        if (!m) continue;
-        const u = ((t * p.speed + i / p.count) % 1 + 1) % 1;
-        p.curve.getPointAt(u, m.position);
+    const beatPhase = ((t * state.bpm / 60) % 1 + 1) % 1;
+    const sysSurge = beatPhase > 0.16 && beatPhase < 0.40 ? 1.0 + 1.35 * Math.sin(((beatPhase - 0.16) / 0.24) * Math.PI) : 0.65;
+    const respPhase = ((t * state.respRate / 60) % 1 + 1) % 1;
+    const bk = breathKinematics(respPhase);
+
+    // 1. Animate organic streams (biconcave erythrocytes, bidirectional air wisps, color-shifting chyme, sparks, droplets, WBCs)
+    let sIdx = 0;
+    pack.streams.forEach(sp => {
+      for (let i = 0; i < sp.count; i++) {
+        const obj = streamRefs.current[sIdx++];
+        if (!obj) continue;
+
+        if (sp.kind === 'rbc') {
+          // True pulsatile blood velocity (speeds up on systolic ejection!)
+          const u = ((t * sp.speed * (state.bpm / 72) * (0.85 + 0.15 * sysSurge) + i / sp.count) % 1 + 1) % 1;
+          sp.curve.getPointAt(u, obj.position);
+          sp.curve.getTangentAt(u, tmpTan);
+          tmpQuat.setFromUnitVectors(zAxis, tmpTan.normalize());
+          obj.quaternion.copy(tmpQuat);
+          obj.rotateZ(t * 2.5 + i * 1.1);
+          obj.scale.setScalar(sp.size);
+          if (sp.endColor) {
+            tmpColA.setHex(sp.color).lerp(tmpColB.setHex(sp.endColor), Math.min(1, Math.max(0, (u - 0.25) / 0.45)));
+            obj.material.color.copy(tmpColA);
+          }
+        } else if (sp.kind === 'air') {
+          // Truly REVERSES direction: downward O2 mist during inhalation, upward CO2 mist during exhalation!
+          const dir = bk.flow >= 0 ? 1 : -1;
+          const speed = 0.42 + Math.abs(bk.flow) * 0.52;
+          const u = ((i / sp.count + (dir > 0 ? (respPhase / 0.45) : (1 - (respPhase - 0.49) / 0.51)) * 0.65 * speed) % 1 + 1) % 1;
+          sp.curve.getPointAt(u, tmpVec);
+          obj.position.set(
+            tmpVec.x + Math.sin(t * 3 + i * 1.7) * 0.006,
+            tmpVec.y + Math.cos(t * 2.6 + i * 1.2) * 0.005,
+            tmpVec.z + Math.sin(t * 2.1 + i * 0.9) * 0.005
+          );
+          const vis = Math.min(1, Math.abs(bk.flow) * 1.35 + 0.18);
+          obj.material.opacity = vis * (0.35 + 0.35 * Math.sin(u * Math.PI));
+          if (dir > 0) obj.material.color.setHex(0x67e8f9); // Cool icy-cyan O2 inhale
+          else obj.material.color.setHex(0xf9a8d4); // Soft warm rose-amber CO2 exhale
+          const sz = sp.size * (0.75 + 0.65 * u);
+          obj.scale.set(sz, sz, 1);
+        } else if (sp.kind === 'chyme') {
+          const u = ((t * sp.speed + i / sp.count) % 1 + 1) % 1;
+          sp.curve.getPointAt(u, obj.position);
+          // Food bolus physically changes color: pale beige -> amber chyme -> bile olive -> compact brown!
+          if (u < 0.18) tmpColA.setHex(0xfde68a).lerp(tmpColB.setHex(0xf59e0b), u / 0.18);
+          else if (u < 0.42) tmpColA.setHex(0xf59e0b).lerp(tmpColB.setHex(0x84cc16), (u - 0.18) / 0.24);
+          else if (u < 0.72) tmpColA.setHex(0x84cc16).lerp(tmpColB.setHex(0xa16207), (u - 0.42) / 0.30);
+          else tmpColA.setHex(0xa16207).lerp(tmpColB.setHex(0x713f12), (u - 0.72) / 0.28);
+          obj.material.color.copy(tmpColA);
+          const sc = sp.size * (0.85 + 0.25 * Math.sin(t * 4 + i));
+          obj.scale.set(sc, sc, 1);
+        } else if (sp.kind === 'spark') {
+          // Fast crisp bioelectric depolarization wave
+          const u = ((t * sp.speed + i / sp.count) % 1 + 1) % 1;
+          sp.curve.getPointAt(u, obj.position);
+          const burst = 0.65 + 0.85 * Math.pow(Math.max(0, Math.sin(t * 9 + i * 2.1)), 2);
+          obj.scale.set(sp.size * burst, sp.size * burst, 1);
+          obj.material.opacity = 0.55 + 0.45 * Math.sin(u * Math.PI);
+        } else if (sp.kind === 'wbc') {
+          const u = ((t * sp.speed + i / sp.count) % 1 + 1) % 1;
+          sp.curve.getPointAt(u, tmpVec);
+          obj.position.set(tmpVec.x + Math.sin(t * 1.4 + i) * 0.006, tmpVec.y, tmpVec.z + Math.cos(t * 1.2 + i) * 0.006);
+          obj.scale.setScalar(sp.size * (1.0 + 0.16 * Math.sin(t * 3.8 + i)));
+        } else {
+          // Droplets (bile, enzymes, absorbed nutrients, urine pulses, lymph fluid)
+          const u = ((t * sp.speed + i / sp.count) % 1 + 1) % 1;
+          sp.curve.getPointAt(u, obj.position);
+          const pulse = 0.8 + 0.35 * Math.sin(u * Math.PI);
+          obj.scale.set(sp.size * pulse, sp.size * pulse, sp.size * pulse);
+        }
       }
     });
+
+    // 2. Animate volumetric organ clouds (alveoli gas diffusion, gastric chyme swirl, brain synapses, lymph nodes)
+    let cIdx = 0;
+    pack.clouds.forEach(cl => {
+      cl.pts.forEach((pt, pi) => {
+        const obj = cloudRefs.current[cIdx++];
+        if (!obj) return;
+        const w = t * pt.spd + pt.ph;
+        if (cl.kind === 'alveoli') {
+          const breathBoost = state.activeProcess === 'breathing' ? (0.18 + 0.72 * bk.vol) : 0.35 + 0.35 * Math.sin(w * 2);
+          obj.position.set(cl.center.x + pt.ox + Math.sin(w) * 0.004, cl.center.y + pt.oy + Math.cos(w * 0.8) * 0.004, cl.center.z + pt.oz);
+          obj.material.opacity = breathBoost * 0.65;
+          if (cl.altColor) {
+            tmpColA.setHex(cl.color).lerp(tmpColB.setHex(cl.altColor), 0.5 + 0.5 * Math.sin(w * 1.4));
+            obj.material.color.copy(tmpColA);
+          }
+          const sz = cl.size * (0.75 + 0.55 * breathBoost);
+          obj.scale.set(sz, sz, 1);
+        } else if (cl.kind === 'synapse') {
+          const fire = Math.pow(Math.max(0, Math.sin(t * 4.5 * pt.spd + pt.ph * 2)), 8);
+          obj.position.set(cl.center.x + pt.ox, cl.center.y + pt.oy, cl.center.z + pt.oz);
+          obj.material.opacity = fire * 0.92;
+          const sz = cl.size * (0.5 + 1.35 * fire);
+          obj.scale.set(sz, sz, 1);
+        } else if (cl.kind === 'chymeSwirl') {
+          obj.position.set(
+            cl.center.x + Math.cos(w * 1.5) * cl.spread.x * 0.75,
+            cl.center.y + Math.sin(w * 1.2) * cl.spread.y * 0.7,
+            cl.center.z + Math.sin(w * 1.9 + pi) * cl.spread.z * 0.55
+          );
+          obj.material.opacity = 0.42 + 0.25 * Math.sin(w);
+          obj.scale.set(cl.size, cl.size, 1);
+        } else {
+          // Lymph node beacons
+          const pulse = 0.4 + 0.4 * Math.sin(w * 1.4);
+          obj.position.set(cl.center.x + pt.ox, cl.center.y + pt.oy, cl.center.z + pt.oz);
+          obj.material.opacity = pulse * 0.65;
+          const sz = cl.size * (0.85 + 0.35 * pulse);
+          obj.scale.set(sz, sz, 1);
+        }
+      });
+    });
+
+    // 3. Live translucent filling bladder fluid core (Renal process)
+    if (bladderRef.current && pack.bladder) {
+      const fp = window.liveProc.fillPct || 0.35;
+      const r = pack.bladder.maxR * (0.42 + 0.68 * fp);
+      bladderRef.current.scale.set(r, r * (0.85 + 0.25 * fp), r);
+      bladderRef.current.position.set(pack.bladder.center.x, pack.bladder.center.y - (pack.bladder.maxR * 0.25) * (1 - fp), pack.bladder.center.z);
+    }
   });
 
   if (!pack) return null;
-  meshesRef.current = [];
-  let runningIdx = 0;
+  streamRefs.current = [];
+  cloudRefs.current = [];
+  let sRun = 0;
+  let cRun = 0;
 
-  return h('group', { name: 'process_flow_overlay' },
-    pack.map((p, pi) =>
-      h(React.Fragment, { key: `sp_${pi}` },
-        h('mesh', { geometry: p.tubeGeo },
-          h('meshBasicMaterial', { color: p.color, transparent: true, opacity: 0.28, depthWrite: false })
-        ),
-        Array.from({ length: p.count }).map((_, i) => {
-          const refIdx = runningIdx++;
+  return h('group', { name: 'realistic_process_overlay' },
+    // Streams
+    pack.streams.map((sp, pi) =>
+      h(React.Fragment, { key: `st_${pi}` },
+        sp.tubeGeo ? h('mesh', { geometry: sp.tubeGeo },
+          h('meshBasicMaterial', {
+            color: sp.kind === 'chyme' ? 0xf59e0b : (sp.tail || 0x38bdf8),
+            transparent: true,
+            opacity: sp.kind === 'spark' ? 0.16 : sp.kind === 'chyme' ? 0.14 : 0.11,
+            depthWrite: false
+          })
+        ) : null,
+        Array.from({ length: sp.count }).map((_, i) => {
+          const refIdx = sRun++;
+          if (sp.kind === 'rbc') {
+            return h('mesh', {
+              key: `rbc_${pi}_${i}`,
+              geometry: assets.rbcGeo,
+              ref: (el) => { if (el) streamRefs.current[refIdx] = el; }
+            },
+              h('meshPhysicalMaterial', { color: sp.color, roughness: 0.24, metalness: 0.04, clearcoat: 0.72, clearcoatRoughness: 0.18 })
+            );
+          }
+          if (sp.kind === 'air' || sp.kind === 'chyme' || sp.kind === 'spark') {
+            const map = sp.kind === 'spark' ? assets.sparkTex : sp.kind === 'air' ? assets.airTex : assets.mistTex;
+            return h('sprite', {
+              key: `spr_${pi}_${i}`,
+              ref: (el) => { if (el) streamRefs.current[refIdx] = el; }
+            },
+              h('spriteMaterial', {
+                map,
+                color: sp.color || 0xffffff,
+                transparent: true,
+                opacity: sp.kind === 'spark' ? 0.9 : 0.55,
+                depthWrite: false,
+                blending: sp.kind === 'spark' ? THREE.AdditiveBlending : THREE.NormalBlending
+              })
+            );
+          }
+          if (sp.kind === 'wbc') {
+            return h('mesh', {
+              key: `wbc_${pi}_${i}`,
+              geometry: assets.wbcGeo,
+              ref: (el) => { if (el) streamRefs.current[refIdx] = el; }
+            },
+              h('meshPhysicalMaterial', { color: sp.color, roughness: 0.38, metalness: 0.02, transparent: true, opacity: 0.88, emissive: 0x38bdf8, emissiveIntensity: 0.28 })
+            );
+          }
           return h('mesh', {
-            key: `pt_${pi}_${i}`,
-            geometry: p.sphereGeo,
-            ref: (el) => { if (el) meshesRef.current[refIdx] = el; }
+            key: `drp_${pi}_${i}`,
+            geometry: assets.dropGeo,
+            ref: (el) => { if (el) streamRefs.current[refIdx] = el; }
           },
-            h('meshBasicMaterial', { color: p.color })
+            h('meshStandardMaterial', { color: sp.color, roughness: 0.22, emissive: sp.color, emissiveIntensity: 0.38, transparent: true, opacity: 0.88 })
           );
         })
       )
-    )
+    ),
+    // Volumetric clouds (alveolar exchange, chyme swirl, brain synapses, lymph nodes)
+    pack.clouds.map((cl, ci) =>
+      cl.pts.map((_, i) => {
+        const refIdx = cRun++;
+        return h('sprite', {
+          key: `cl_${ci}_${i}`,
+          ref: (el) => { if (el) cloudRefs.current[refIdx] = el; }
+        },
+          h('spriteMaterial', {
+            map: cl.kind === 'synapse' ? assets.sparkTex : assets.mistTex,
+            color: cl.color,
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false,
+            blending: cl.kind === 'synapse' || cl.kind === 'alveoli' || cl.kind === 'nodes' ? THREE.AdditiveBlending : THREE.NormalBlending
+          })
+        );
+      })
+    ),
+    // Live filling translucent urine core inside the bladder (Renal process)
+    pack.bladder ? h('mesh', { ref: bladderRef, geometry: assets.dropGeo },
+      h('meshPhysicalMaterial', { color: 0xfacc15, roughness: 0.14, transparent: true, opacity: 0.72, emissive: 0xca8a04, emissiveIntensity: 0.45, depthWrite: false })
+    ) : null
   );
 }
 
 function AnatomyScene({ sex, customGlbUrl }) {
   const controlsRef = useRef();
+  const [landmarks, setLandmarks] = useState(null);
   const { size } = useThree();
   const hero = getHeroPoseForSex(sex, size.width / Math.max(1, size.height));
   return h(React.Fragment, null,
     h('color', { attach: 'background', args: ['#04060a'] }),
-    h('ambientLight', { intensity: 0.42 }),
+    h('ambientLight', { intensity: 0.44 }),
     h('directionalLight', { position: [2.4, 3.4, 3.2], intensity: 1.85, color: '#fffaf0', castShadow: true }),
     h('directionalLight', { position: [-2.8, 1.8, 1.6], intensity: 0.78, color: '#b7d4ff' }),
     h('directionalLight', { position: [0.3, 1.2, -3.2], intensity: 0.92, color: '#6ec6ff' }),
@@ -3112,17 +3853,24 @@ function AnatomyScene({ sex, customGlbUrl }) {
       h(Lightformer, { intensity: 1.5, position: [5, 2, 2], rotation: [0, -Math.PI / 2, 0], scale: [8, 4, 1], color: '#fff5e6' })
     ),
     h(Suspense, { fallback: null },
-      h(AnatomyGLBModel, { sex, customGlbUrl, controlsRef })
+      h(AnatomyGLBModel, { sex, customGlbUrl, controlsRef, onLoadedLandmarks: setLandmarks })
     ),
-    !customGlbUrl ? h(ProcessFlowOverlay, { sex }) : null,
+    !customGlbUrl ? h(ProcessFlowOverlay, { sex, landmarks }) : null,
     h(ContactShadows, { position: [0, 0.002, 0], opacity: 0.5, scale: 3.0, blur: 2.6, far: 2.4, color: '#000000' }),
     h(OrbitControls, {
       ref: controlsRef,
       makeDefault: true,
       enableDamping: true,
       dampingFactor: 0.07,
-      minDistance: 0.28,
+      minDistance: 0.25,
       maxDistance: 5.5,
+      onStart: () => {
+        if (state.processAutoPlay) {
+          state.processAutoPlay = false;
+          const b = document.getElementById('procPlayBtn');
+          if (b) { b.textContent = '▶ Tour'; b.classList.remove('active'); }
+        }
+      },
       target: [hero.target.x, hero.target.y, hero.target.z]
     })
   );
@@ -3463,6 +4211,7 @@ function renderProcessBar() {
     <div class="proc-bar-row" style="justify-content:space-between">
       <span class="proc-title-pill" style="color:${proc.color}"><span class="proc-dot" style="background:${proc.color};color:${proc.color}"></span>${proc.short}</span>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+        <button id="procPlayBtn" class="chip ${state.processAutoPlay ? 'active' : ''}" onclick="toggleProcessTour()">${state.processAutoPlay ? '❚❚ Tour' : '▶ Tour'}</button>
         <button class="chip" onclick="openProcessDetails()">Details</button>
         ${[0.5, 1, 2].map(s => `<button class="chip ${state.processSpeed === s ? 'active' : ''}" onclick="setProcessSpeed(${s})">${s}×</button>`).join('')}
         <button class="chip" onclick="setProcessRate(-${isBreath ? 2 : 8})" aria-label="Decrease rate">−</button>
@@ -3472,13 +4221,30 @@ function renderProcessBar() {
         <button class="chip" onclick="stopProcess()" aria-label="Stop process">✕</button>
       </div>
     </div>
+    <div class="proc-live-strip">
+      <svg class="proc-wave-svg" viewBox="0 0 112 28" preserveAspectRatio="none" aria-label="Live physiological waveform">
+        <line x1="0" y1="16" x2="112" y2="16" stroke="rgba(255,255,255,0.10)" stroke-width="1" />
+        <path id="procWavePath" d="M0,16 L112,16" fill="none" stroke="${proc.color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <div class="proc-live-meta">
+        <div class="proc-phase-lbl"><span class="proc-live-dot"></span><span id="procPhaseText">${stage.title}</span></div>
+        <div class="proc-metric-lbl" id="procMetricText">${stage.text}</div>
+      </div>
+    </div>
     <div class="proc-bar-row">
       ${proc.stages.map((st, i) => `<button class="chip ${i === idx ? 'active' : ''}" onclick="setProcessStage(${i})">${st.title}</button>`).join('')}
     </div>
-    <div class="proc-stage-text">${stage.text}</div>
   `;
   bar.classList.add('visible');
 }
+
+window.toggleProcessTour = function() {
+  state.processAutoPlay = !state.processAutoPlay;
+  autoTourElapsed = 0;
+  if (state.processAutoPlay) state.physiologyPlaying = true;
+  renderProcessBar();
+  emitState();
+};
 
 window.startProcess = function(processId, stageIdx = 0) {
   const proc = BODY_PROCESSES.find(p => p.id === processId);
@@ -3486,8 +4252,11 @@ window.startProcess = function(processId, stageIdx = 0) {
   const clamped = Math.max(0, Math.min(proc.stages.length - 1, stageIdx));
   const stage = proc.stages[clamped];
 
+  waveBuf.fill(0);
+  autoTourElapsed = 0;
   state.activeProcess = proc.id;
   state.processStage = clamped;
+  state.processAutoPlay = true; // Start smoothly like a real live medical video!
   state.layers = { ...proc.layers };
   state.skeletonXray = !!proc.skeletonXray;
   state.skinXray = false;
@@ -3520,6 +4289,8 @@ window.startProcess = function(processId, stageIdx = 0) {
 window.stopProcess = function() {
   state.activeProcess = null;
   state.processStage = 0;
+  state.processAutoPlay = false;
+  autoTourElapsed = 0;
   if (state.infoMode === 'process') state.infoMode = 'organ';
   renderProcessBar();
   renderLeftRail();
@@ -3528,9 +4299,13 @@ window.stopProcess = function() {
   emitState();
 };
 
-window.setProcessStage = function(idx) {
+window.setProcessStage = function(idx, fromAuto = false) {
   const proc = BODY_PROCESSES.find(p => p.id === state.activeProcess);
   if (!proc) return;
+  if (!fromAuto) {
+    state.processAutoPlay = false;
+    autoTourElapsed = 0;
+  }
   state.processStage = Math.max(0, Math.min(proc.stages.length - 1, idx));
   const stage = proc.stages[state.processStage];
   if (stage.cam) {
