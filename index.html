@@ -624,10 +624,95 @@ const h = React.createElement;
 /* ===================== VERIFIED CDN & SKETCHFAB SOURCES ===================== */
 const OA3D_VERSION = '0.1.0';
 const MODEL_URLS = {
-  male: `https://cdn.jsdelivr.net/npm/open-anatomy-3d@${OA3D_VERSION}/models/anatomy-male.glb`,
-  female: `https://cdn.jsdelivr.net/npm/open-anatomy-3d@${OA3D_VERSION}/models/anatomy-female.glb`,
-  catalog: `https://cdn.jsdelivr.net/npm/open-anatomy-3d@${OA3D_VERSION}/catalog.json`
+  male: './models/anatomy-male.glb',
+  female: './models/anatomy-female.glb',
+  catalog: './models/catalog.json',
+  cdnMale: `https://cdn.jsdelivr.net/npm/open-anatomy-3d@${OA3D_VERSION}/models/anatomy-male.glb`,
+  cdnFemale: `https://cdn.jsdelivr.net/npm/open-anatomy-3d@${OA3D_VERSION}/models/anatomy-female.glb`,
+  cdnCatalog: `https://cdn.jsdelivr.net/npm/open-anatomy-3d@${OA3D_VERSION}/catalog.json`
 };
+
+// Realistic BioDigital Human PBR material palette (fixes untextured/material-less GLB geometry)
+const ORGAN_PBR_PALETTE = {
+  // Skeleton — crisp matte ivory osteology
+  skull: { color: 0xe6dec7, rough: 0.56, clearcoat: 0.08 },
+  mandible: { color: 0xe6dec7, rough: 0.56, clearcoat: 0.08 },
+  teeth: { color: 0xf4f0e4, rough: 0.25, clearcoat: 0.55 },
+  sternum: { color: 0xe4dbc2, rough: 0.54, clearcoat: 0.08 },
+  ribs_l: { color: 0xe5ddca, rough: 0.52, clearcoat: 0.08 },
+  ribs_r: { color: 0xe5ddca, rough: 0.52, clearcoat: 0.08 },
+  clavicle_l: { color: 0xe8e0cc, rough: 0.52, clearcoat: 0.08 },
+  clavicle_r: { color: 0xe8e0cc, rough: 0.52, clearcoat: 0.08 },
+  scapula_l: { color: 0xe2dac5, rough: 0.56, clearcoat: 0.06 },
+  scapula_r: { color: 0xe2dac5, rough: 0.56, clearcoat: 0.06 },
+  spine_cervical: { color: 0xddd4bc, rough: 0.58, clearcoat: 0.05 },
+  spine_thoracic: { color: 0xddd4bc, rough: 0.58, clearcoat: 0.05 },
+  spine_lumbar: { color: 0xddd4bc, rough: 0.58, clearcoat: 0.05 },
+  pelvis: { color: 0xe1d8c2, rough: 0.56, clearcoat: 0.06 },
+
+  // Cardiovascular — vibrant glossy arterial crimson & royal cobalt veins
+  heart: { color: 0xb82432, rough: 0.22, clearcoat: 0.78 },
+  aorta: { color: 0xe31a27, rough: 0.20, clearcoat: 0.75 },
+  coronary_arteries: { color: 0xeb202e, rough: 0.20, clearcoat: 0.78 },
+  pulmonary_vessels: { color: 0x5c3dc4, rough: 0.24, clearcoat: 0.65 },
+  vena_cava_superior: { color: 0x1b5ce6, rough: 0.22, clearcoat: 0.72 },
+  vena_cava_inferior: { color: 0x1b5ce6, rough: 0.22, clearcoat: 0.72 },
+
+  // Nervous System — warm cortical brain & luminous yellow-green peripheral nerves
+  brain: { color: 0xe6b89c, rough: 0.44, clearcoat: 0.28 },
+  cerebellum: { color: 0xcf8f73, rough: 0.48, clearcoat: 0.22 },
+  brainstem: { color: 0xe8d49e, rough: 0.45, clearcoat: 0.18 },
+  spinal_cord: { color: 0xbce838, rough: 0.34, clearcoat: 0.35, emissive: 0x2d4206 },
+  cranial_nerves: { color: 0xc2f03c, rough: 0.32, clearcoat: 0.35, emissive: 0x354d08 },
+
+  // Respiratory & Neck
+  lung_r: { color: 0xd9808f, rough: 0.52, clearcoat: 0.18 },
+  lung_l: { color: 0xdc8594, rough: 0.52, clearcoat: 0.18 },
+  trachea: { color: 0xcad5e1, rough: 0.42, clearcoat: 0.28 },
+  bronchi: { color: 0xc0cbd7, rough: 0.46, clearcoat: 0.22 },
+  larynx: { color: 0xcfd9e4, rough: 0.44, clearcoat: 0.25 },
+  pharynx: { color: 0xd67e84, rough: 0.42, clearcoat: 0.32 },
+  salivary_glands: { color: 0xe67a82, rough: 0.32, clearcoat: 0.45 },
+  thymus: { color: 0xdca082, rough: 0.45, clearcoat: 0.25 },
+  tongue: { color: 0xcc606b, rough: 0.36, clearcoat: 0.45 },
+  esophagus: { color: 0xd47e7e, rough: 0.40, clearcoat: 0.35 },
+
+  // Digestive & Abdominal Viscera — glossy maroon liver & coral-pink intestines
+  liver: { color: 0x7c1c1c, rough: 0.14, clearcoat: 0.88 },
+  gallbladder: { color: 0x249c52, rough: 0.22, clearcoat: 0.72 },
+  stomach: { color: 0xd87872, rough: 0.26, clearcoat: 0.65 },
+  pancreas: { color: 0xe5b95e, rough: 0.42, clearcoat: 0.25 },
+  small_intestine: { color: 0xe28d98, rough: 0.24, clearcoat: 0.72 },
+  colon: { color: 0xce6f7b, rough: 0.28, clearcoat: 0.60 },
+  appendix: { color: 0xc76672, rough: 0.30, clearcoat: 0.55 },
+  spleen: { color: 0x78234c, rough: 0.28, clearcoat: 0.62 },
+
+  // Urinary & Endocrine
+  kidney_r: { color: 0x9e3228, rough: 0.22, clearcoat: 0.70 },
+  kidney_l: { color: 0xa4362c, rough: 0.22, clearcoat: 0.70 },
+  adrenal_r: { color: 0xe6b64a, rough: 0.40, clearcoat: 0.28 },
+  adrenal_l: { color: 0xe6b64a, rough: 0.40, clearcoat: 0.28 },
+  ureter_r: { color: 0xdfb98a, rough: 0.38, clearcoat: 0.32 },
+  ureter_l: { color: 0xdfb98a, rough: 0.38, clearcoat: 0.32 },
+  bladder: { color: 0xd88f4e, rough: 0.34, clearcoat: 0.48 },
+  pituitary: { color: 0xe39b8e, rough: 0.38, clearcoat: 0.32 },
+  eye_l: { color: 0xeef3fa, rough: 0.08, clearcoat: 0.95 },
+  eye_r: { color: 0xeef3fa, rough: 0.08, clearcoat: 0.95 }
+};
+
+function getMaterialSpecForStructure(key, sys) {
+  if (ORGAN_PBR_PALETTE[key]) return ORGAN_PBR_PALETTE[key];
+  if (sys === 'skeleton') return { color: 0xe5ddca, rough: 0.55, clearcoat: 0.06 };
+  if (sys === 'muscles') return { color: 0xb03238, rough: 0.48, clearcoat: 0.22 };
+  if (sys === 'skin') return { color: 0x9ec5e6, rough: 0.45, clearcoat: 0.1 };
+  if (sys === 'nerves') return { color: 0xbbe838, rough: 0.32, clearcoat: 0.35, emissive: 0x334b07 };
+  if (sys === 'vessels') {
+    if (/vein|vena_cava/.test(key)) return { color: 0x1b5ce6, rough: 0.22, clearcoat: 0.72 };
+    if (/pulmonary/.test(key)) return { color: 0x6240c4, rough: 0.24, clearcoat: 0.65 };
+    return { color: 0xe31926, rough: 0.20, clearcoat: 0.76 };
+  }
+  return { color: 0xd47d82, rough: 0.32, clearcoat: 0.48 };
+}
 
 const OA3D_ATTRIBUTION = 'Anatomy: BodyParts3D © DBCLS (CC BY 4.0) · Female Organs: Human Reference Atlas / HuBMAP (CC BY 4.0) · Female Body: MakeHuman (CC0) · Adapted via open-anatomy-3d (CC BY 4.0)';
 
@@ -1050,11 +1135,13 @@ const state = {
     nerves: true,
     skeleton: true,
     muscles: false,
-    skin: true // X-ray translucent by default so internal organs are clearly visible!
+    skin: false // OFF by default to match crisp BioDigital Human atlas reference screenshot
   },
   skinXray: true,
-  skeletonXray: true,
-  cameraCmd: { type: 'reset', seq: 0 },
+  skeletonXray: false, // SOLID crisp ivory bone framing organs, matching uploaded screenshot
+  physiologyPlaying: true,
+  bpm: 72,
+  cameraCmd: { type: 'torso', seq: 0 },
   treeByRegion: false,
   catalog: [],
   catalogMap: {},
@@ -1075,9 +1162,10 @@ function emitState() {
   listeners.forEach(fn => fn());
 }
 
-// Fetch open-anatomy-3d catalog.json once to populate all 147 structure labels
+// Load bundled ./models/catalog.json first, falling back to jsDelivr CDN if missing
 fetch(MODEL_URLS.catalog)
-  .then(r => r.json())
+  .then(r => r.ok ? r.json() : Promise.reject(new Error('local catalog 404')))
+  .catch(() => fetch(MODEL_URLS.cdnCatalog).then(r => r.json()))
   .then(list => {
     if (!Array.isArray(list)) return;
     state.catalog = list;
@@ -1139,9 +1227,9 @@ window.navigate = function(routeId, preserveLayers = false) {
   if (navDef && navDef.layer) {
     focusSingleLayer(navDef.layer);
   } else if (routeId === 'explorer' && !preserveLayers) {
-    state.layers = { organs: true, vessels: true, nerves: true, skeleton: true, muscles: false, skin: true };
+    state.layers = { organs: true, vessels: true, nerves: true, skeleton: true, muscles: false, skin: false };
     state.skinXray = true;
-    state.skeletonXray = true;
+    state.skeletonXray = false;
     state.isolatedKey = null;
   }
   const targetHash = '#/' + routeId;
@@ -1315,24 +1403,30 @@ function prepareSceneMaterials(scene) {
       child.userData.oaKey = key;
       child.userData.oaSystem = sysName || findSysForKey(key);
 
-      // Clone material so each organ can highlight/fade independently without mutating shared mats
-      const srcMat = Array.isArray(child.material) ? child.material[0] : child.material;
-      const mat = srcMat ? srcMat.clone() : new THREE.MeshStandardMaterial({ color: 0xcbd5e1 });
-      if (child.userData.oaSystem === 'organs' || child.userData.oaSystem === 'vessels') {
-        mat.roughness = Math.min(mat.roughness ?? 0.35, 0.36);
-        mat.metalness = 0.04;
-      } else if (child.userData.oaSystem === 'skeleton') {
-        mat.roughness = 0.62;
-        mat.metalness = 0.02;
-      } else if (child.userData.oaSystem === 'skin') {
-        mat.roughness = 0.45;
-        mat.metalness = 0.0;
-        mat.color.setHex(0x8ec5e8);
+      // Assign realistic BioDigital Human PBR material per anatomical structure
+      // (open-anatomy-3d GLB ships with 0 embedded materials, so every mesh needs explicit color/finish)
+      const spec = getMaterialSpecForStructure(key, child.userData.oaSystem);
+      const isCustomUntextured = !child.material || (!child.material.map && child.material.color);
+      let mat;
+      if (isCustomUntextured) {
+        mat = new THREE.MeshPhysicalMaterial({
+          color: spec.color,
+          roughness: spec.rough,
+          metalness: 0.03,
+          clearcoat: spec.clearcoat || 0,
+          clearcoatRoughness: Math.max(0.12, (spec.rough || 0.4) * 0.7),
+          emissive: spec.emissive ? new THREE.Color(spec.emissive) : new THREE.Color(0x000000),
+          emissiveIntensity: spec.emissive ? 0.6 : 0
+        });
+      } else {
+        const srcMat = Array.isArray(child.material) ? child.material[0] : child.material;
+        mat = srcMat.clone();
       }
       child.material = mat;
-      child.userData.origColor = mat.color ? mat.color.clone() : new THREE.Color(0xffffff);
+      child.userData.origColor = mat.color ? mat.color.clone() : new THREE.Color(spec.color);
       child.userData.origOpacity = mat.opacity ?? 1;
       child.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
+      child.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 0;
       child.castShadow = child.userData.oaSystem !== 'skin';
       child.receiveShadow = true;
 
@@ -1346,13 +1440,21 @@ function prepareSceneMaterials(scene) {
   return { meshMap, systemGroups, box };
 }
 
+function getHeroPoseForSex(sex) {
+  return sex === 'female'
+    ? { target: new THREE.Vector3(0, 1.15, 0), pos: new THREE.Vector3(0.42, 1.24, 1.12) }
+    : { target: new THREE.Vector3(0, 1.24, 0), pos: new THREE.Vector3(0.44, 1.33, 1.20) };
+}
+
 function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
   const { camera } = useThree();
   const [loaded, setLoaded] = useState(null);
   const [, forceTick] = useState(0);
-  const animGoal = useRef({ active: false, target: new THREE.Vector3(0, 0.92, 0), pos: new THREE.Vector3(0.55, 1.18, 2.55) });
+  const hero = getHeroPoseForSex(sex);
+  const animGoal = useRef({ active: false, target: hero.target.clone(), pos: hero.pos.clone() });
   const downRef = useRef({ x: 0, y: 0 });
   const lastSeqRef = useRef(0);
+  const simTimeRef = useRef(0);
 
   // Subscribe to external UI controls (layer toggles, search, tree clicks, camera buttons)
   useEffect(() => {
@@ -1370,7 +1472,7 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
     return () => controls.removeEventListener('start', onStart);
   }, [controlsRef, loaded]);
 
-  // Load real GLB with MeshoptDecoder (cached per sex)
+  // Load real GLB locally from ./models/ first, with automatic jsDelivr CDN fallback
   useEffect(() => {
     let cancelled = false;
     const cacheKey = customGlbUrl ? `custom:${customGlbUrl}` : sex;
@@ -1380,57 +1482,68 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
       return;
     }
 
-    const url = customGlbUrl || MODEL_URLS[sex];
     const label = customGlbUrl
       ? `Loading ${state.customGlbName || 'Custom GLB Model'}...`
       : `Loading ${sex === 'female' ? 'Female' : 'Male'} 3D Human Atlas (CC BY 4.0)...`;
-    setLoadingOverlay(true, label, 'Fetching high-resolution BodyParts3D anatomical geometry (~7.5 MB)', 6, false);
+    setLoadingOverlay(true, label, 'Loading downloaded BodyParts3D anatomical model (~7.5 MB)...', 8, false);
 
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    loader.load(
-      url,
-      (gltf) => {
-        if (cancelled) return;
-        if (customGlbUrl) {
-          const box = new THREE.Box3().setFromObject(gltf.scene);
-          const center = box.getCenter(new THREE.Vector3());
-          const size = box.getSize(new THREE.Vector3());
-          const maxDim = Math.max(size.x, size.y, size.z) || 1;
-          const sc = 1.75 / maxDim;
-          gltf.scene.scale.setScalar(sc);
-          gltf.scene.position.sub(center.multiplyScalar(sc));
-          gltf.scene.position.y += 0.88;
+
+    const attemptLoad = (url, fallbackUrl) => {
+      loader.load(
+        url,
+        (gltf) => {
+          if (cancelled) return;
+          if (customGlbUrl) {
+            const box = new THREE.Box3().setFromObject(gltf.scene);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const sc = 1.75 / maxDim;
+            gltf.scene.scale.setScalar(sc);
+            gltf.scene.position.sub(center.multiplyScalar(sc));
+            gltf.scene.position.y += 0.88;
+          }
+          const meta = prepareSceneMaterials(gltf.scene);
+          const pack = { scene: gltf.scene, ...meta, isCustom: !!customGlbUrl };
+          gltfCache[cacheKey] = pack;
+          setLoaded(pack);
+          setLoadingOverlay(false);
+        },
+        (xhr) => {
+          if (cancelled) return;
+          if (xhr.total) {
+            const pct = Math.round((xhr.loaded / xhr.total) * 100);
+            const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
+            const tot = (xhr.total / (1024 * 1024)).toFixed(1);
+            setLoadingOverlay(true, label, `Loaded ${mb} MB / ${tot} MB (${pct}%)`, pct, false);
+          } else {
+            setLoadingOverlay(true, label, 'Decompressing anatomical geometry & building PBR materials...', 56, false);
+          }
+        },
+        (err) => {
+          if (cancelled) return;
+          if (fallbackUrl) {
+            console.warn('Local GLB unavailable, falling back to CDN:', fallbackUrl);
+            attemptLoad(fallbackUrl, null);
+            return;
+          }
+          console.error('GLB load failed:', err);
+          setLoadingOverlay(
+            true,
+            'Unable to load 3D Atlas GLB',
+            'Check your connection or switch to the embedded Sketchfab 3D Library.',
+            100,
+            true
+          );
         }
-        const meta = prepareSceneMaterials(gltf.scene);
-        const pack = { scene: gltf.scene, ...meta, isCustom: !!customGlbUrl };
-        gltfCache[cacheKey] = pack;
-        setLoaded(pack);
-        setLoadingOverlay(false);
-      },
-      (xhr) => {
-        if (cancelled) return;
-        if (xhr.total) {
-          const pct = Math.round((xhr.loaded / xhr.total) * 100);
-          const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
-          const tot = (xhr.total / (1024 * 1024)).toFixed(1);
-          setLoadingOverlay(true, label, `Downloaded ${mb} MB / ${tot} MB (${pct}%)`, pct, false);
-        } else {
-          setLoadingOverlay(true, label, 'Streaming anatomical geometry & decompressing meshopt buffers...', 52, false);
-        }
-      },
-      (err) => {
-        if (cancelled) return;
-        console.error('GLB load failed:', err);
-        setLoadingOverlay(
-          true,
-          'Unable to download 3D Atlas GLB',
-          'Check your internet connection or switch to the embedded Sketchfab 3D Library.',
-          100,
-          true
-        );
-      }
-    );
+      );
+    };
+
+    const primaryUrl = customGlbUrl || MODEL_URLS[sex];
+    const backupUrl = customGlbUrl ? null : (sex === 'female' ? MODEL_URLS.cdnFemale : MODEL_URLS.cdnMale);
+    attemptLoad(primaryUrl, backupUrl);
     return () => { cancelled = true; };
   }, [sex, customGlbUrl]);
 
@@ -1459,7 +1572,7 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
 
         if (!state.isolatedKey) {
           if (sys === 'skin' && state.skinXray) {
-            opacity = 0.12; transparent = true; depthWrite = false;
+            opacity = 0.14; transparent = true; depthWrite = false;
           } else if (sys === 'skeleton' && state.skeletonXray && !isSel) {
             opacity = 0.28; transparent = true; depthWrite = false;
           }
@@ -1469,14 +1582,14 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
         mat.depthWrite = depthWrite;
 
         if (isSel) {
-          mat.emissive.setHex(0x006d80);
-          mat.emissiveIntensity = 0.9;
+          mat.emissive.setHex(0x007a8f);
+          mat.emissiveIntensity = 0.85;
         } else if (isHov) {
           mat.emissive.setHex(0x0284c7);
           mat.emissiveIntensity = 0.55;
         } else {
           mat.emissive.copy(mesh.userData.origEmissive);
-          mat.emissiveIntensity = 0;
+          mat.emissiveIntensity = mesh.userData.origEmissiveIntensity;
         }
       });
     });
@@ -1490,29 +1603,33 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
     lastSeqRef.current = cmd.seq;
 
     const fullCenter = new THREE.Vector3(0, 0.90, 0);
+    const hp = getHeroPoseForSex(sex);
     if (cmd.type === 'focus' && cmd.key && loaded.meshMap[cmd.key]) {
       const box = new THREE.Box3();
       loaded.meshMap[cmd.key].forEach(m => box.expandByObject(m));
       const c = box.getCenter(new THREE.Vector3());
       const sz = box.getSize(new THREE.Vector3());
-      const maxD = Math.max(sz.x, sz.y, sz.z, 0.16);
-      const dist = Math.max(0.55, Math.min(2.6, maxD * 2.75));
-      const dir = camera.position.clone().sub(controlsRef.current ? controlsRef.current.target : fullCenter);
-      if (dir.lengthSq() < 0.001) dir.set(0.28, 0.14, 0.95);
+      const maxD = Math.max(sz.x, sz.y, sz.z, 0.14);
+      const dist = Math.max(0.45, Math.min(2.4, maxD * 2.65));
+      const dir = camera.position.clone().sub(controlsRef.current ? controlsRef.current.target : hp.target);
+      if (dir.lengthSq() < 0.001) dir.set(0.32, 0.10, 0.94);
       dir.normalize();
       animGoal.current = { active: true, target: c, pos: c.clone().addScaledVector(dir, dist) };
+    } else if (cmd.type === 'head') {
+      const hy = sex === 'female' ? 1.48 : 1.58;
+      animGoal.current = { active: true, target: new THREE.Vector3(0, hy, 0), pos: new THREE.Vector3(0.24, hy + 0.05, 0.62) };
+    } else if (cmd.type === 'torso' || cmd.type === 'reset') {
+      animGoal.current = { active: true, target: hp.target.clone(), pos: hp.pos.clone() };
+    } else if (cmd.type === 'full') {
+      animGoal.current = { active: true, target: fullCenter, pos: new THREE.Vector3(0.50, 1.08, 2.55) };
     } else if (cmd.type === 'front') {
-      animGoal.current = { active: true, target: fullCenter, pos: new THREE.Vector3(0, 1.02, 2.55) };
+      animGoal.current = { active: true, target: hp.target.clone(), pos: new THREE.Vector3(0, hp.target.y + 0.05, 1.28) };
     } else if (cmd.type === 'back') {
-      animGoal.current = { active: true, target: fullCenter, pos: new THREE.Vector3(0, 1.02, -2.55) };
+      animGoal.current = { active: true, target: hp.target.clone(), pos: new THREE.Vector3(0, hp.target.y + 0.05, -1.28) };
     } else if (cmd.type === 'left') {
-      animGoal.current = { active: true, target: fullCenter, pos: new THREE.Vector3(2.55, 1.02, 0) };
+      animGoal.current = { active: true, target: hp.target.clone(), pos: new THREE.Vector3(1.28, hp.target.y + 0.05, 0) };
     } else if (cmd.type === 'right') {
-      animGoal.current = { active: true, target: fullCenter, pos: new THREE.Vector3(-2.55, 1.02, 0) };
-    } else if (cmd.type === 'torso') {
-      animGoal.current = { active: true, target: new THREE.Vector3(0, 1.15, 0), pos: new THREE.Vector3(0.32, 1.24, 1.18) };
-    } else if (cmd.type === 'reset') {
-      animGoal.current = { active: true, target: fullCenter, pos: new THREE.Vector3(0.55, 1.15, 2.5) };
+      animGoal.current = { active: true, target: hp.target.clone(), pos: new THREE.Vector3(-1.28, hp.target.y + 0.05, 0) };
     }
   });
 
@@ -1530,6 +1647,45 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
         controlsRef.current.target.copy(animGoal.current.target);
         camera.position.copy(animGoal.current.pos);
         animGoal.current.active = false;
+      }
+    }
+
+    // Subtle real-time physiological heartbeat & arterial pulse simulation
+    if (loaded && !loaded.isCustom && state.physiologyPlaying) {
+      simTimeRef.current += dt;
+      const t = simTimeRef.current;
+      const beat = Math.pow(Math.max(0, Math.sin(t * (state.bpm / 60) * Math.PI * 2)), 4);
+      const breath = Math.sin(t * 0.24 * Math.PI * 2);
+
+      const heartMeshes = loaded.meshMap['heart'];
+      if (heartMeshes) {
+        heartMeshes.forEach(m => {
+          if (state.selectedKey !== 'heart' && state.hoveredKey !== 'heart') {
+            m.material.emissive.setRGB(0.22 * beat, 0.02 * beat, 0.03 * beat);
+            m.material.emissiveIntensity = 1;
+          }
+        });
+      }
+      const aortaMeshes = loaded.meshMap['aorta'];
+      if (aortaMeshes) {
+        aortaMeshes.forEach(m => {
+          if (state.selectedKey !== 'aorta' && state.hoveredKey !== 'aorta') {
+            m.material.emissive.setRGB(0.18 * beat, 0.01 * beat, 0.01 * beat);
+            m.material.emissiveIntensity = 1;
+          }
+        });
+      }
+      for (const lk of ['lung_l', 'lung_r']) {
+        const lm = loaded.meshMap[lk];
+        if (lm) {
+          lm.forEach(m => {
+            if (state.selectedKey !== lk && state.hoveredKey !== lk) {
+              const glow = Math.max(0, breath) * 0.06;
+              m.material.emissive.setRGB(glow, glow * 0.45, glow * 0.55);
+              m.material.emissiveIntensity = 1;
+            }
+          });
+        }
       }
     }
   });
@@ -1580,29 +1736,30 @@ function AnatomyGLBModel({ sex, customGlbUrl, controlsRef }) {
 
 function AnatomyScene({ sex, customGlbUrl }) {
   const controlsRef = useRef();
+  const hero = getHeroPoseForSex(sex);
   return h(React.Fragment, null,
-    h('color', { attach: 'background', args: ['#040812'] }),
-    h('ambientLight', { intensity: 0.45 }),
-    h('directionalLight', { position: [2.8, 3.8, 3.2], intensity: 1.55, color: '#fff8ef', castShadow: true }),
-    h('directionalLight', { position: [-3.2, 1.8, 1.5], intensity: 0.72, color: '#60a5fa' }),
-    h('directionalLight', { position: [0.2, 1.4, -3.4], intensity: 0.85, color: '#38bdf8' }),
+    h('color', { attach: 'background', args: ['#04060a'] }),
+    h('ambientLight', { intensity: 0.42 }),
+    h('directionalLight', { position: [2.4, 3.4, 3.2], intensity: 1.85, color: '#fffaf0', castShadow: true }),
+    h('directionalLight', { position: [-2.8, 1.8, 1.6], intensity: 0.78, color: '#b7d4ff' }),
+    h('directionalLight', { position: [0.3, 1.2, -3.2], intensity: 0.92, color: '#6ec6ff' }),
     h(Environment, { resolution: 256, frames: 1 },
-      h(Lightformer, { intensity: 1.8, position: [0, 6, 3], scale: [10, 4, 1], color: '#e0f2fe' }),
-      h(Lightformer, { intensity: 1.2, position: [-5, 2, 0], rotation: [0, Math.PI / 2, 0], scale: [8, 4, 1], color: '#38bdf8' }),
-      h(Lightformer, { intensity: 1.4, position: [5, 2, 2], rotation: [0, -Math.PI / 2, 0], scale: [8, 4, 1], color: '#fff4e6' })
+      h(Lightformer, { intensity: 2.1, position: [0, 5, 3], scale: [10, 4, 1], color: '#ffffff' }),
+      h(Lightformer, { intensity: 1.1, position: [-5, 2, 1], rotation: [0, Math.PI / 2, 0], scale: [8, 4, 1], color: '#93c5fd' }),
+      h(Lightformer, { intensity: 1.5, position: [5, 2, 2], rotation: [0, -Math.PI / 2, 0], scale: [8, 4, 1], color: '#fff5e6' })
     ),
     h(Suspense, { fallback: null },
       h(AnatomyGLBModel, { sex, customGlbUrl, controlsRef })
     ),
-    h(ContactShadows, { position: [0, 0.002, 0], opacity: 0.45, scale: 3.2, blur: 2.4, far: 2.4, color: '#000000' }),
+    h(ContactShadows, { position: [0, 0.002, 0], opacity: 0.5, scale: 3.0, blur: 2.6, far: 2.4, color: '#000000' }),
     h(OrbitControls, {
       ref: controlsRef,
       makeDefault: true,
       enableDamping: true,
       dampingFactor: 0.07,
-      minDistance: 0.35,
+      minDistance: 0.28,
       maxDistance: 5.5,
-      target: [0, 0.90, 0]
+      target: [hero.target.x, hero.target.y, hero.target.z]
     })
   );
 }
@@ -1626,14 +1783,15 @@ function mountR3FViewport() {
   const el = document.getElementById('r3fCanvasMount');
   if (!el) return;
   disposeR3F();
+  const hero = getHeroPoseForSex(state.sex);
   r3fRoot = createRoot(el);
   r3fRoot.render(
     h(CanvasErrorBoundary, null,
       h(Canvas, {
         dpr: [1, 2],
         shadows: true,
-        camera: { position: [0.55, 1.15, 2.5], fov: 36, near: 0.05, far: 40 },
-        gl: { antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }
+        camera: { position: [hero.pos.x, hero.pos.y, hero.pos.z], fov: 36, near: 0.04, far: 40 },
+        gl: { antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }
       },
         h(AnatomyScene, { sex: state.sex, customGlbUrl: state.customGlbUrl })
       )
@@ -1780,8 +1938,8 @@ function renderLayerChips() {
     ...LAYERS.map(l =>
       `<button class="chip ${state.layers[l.id] ? 'active' : ''}" onclick="toggleLayer('${l.id}')">${l.label.replace('Internal ', '').replace(' Contour', '')}</button>`
     ),
-    `<button class="chip ${state.skinXray ? 'active' : ''}" onclick="toggleSkinXray()">X-Ray Skin</button>`,
-    `<button class="chip ${state.skeletonXray ? 'active' : ''}" onclick="toggleSkelXray()">X-Ray Bone</button>`
+    `<button class="chip ${state.skeletonXray ? 'active' : ''}" onclick="toggleSkelXray()">X-Ray Bone</button>`,
+    `<button class="chip ${state.physiologyPlaying ? 'active' : ''}" onclick="state.physiologyPlaying=!state.physiologyPlaying; renderLayerChips(); emitState();">${state.physiologyPlaying ? '♥ ' + state.bpm + ' BPM' : 'Sim Paused'}</button>`
   ].join('');
 }
 
@@ -1961,7 +2119,7 @@ function renderCurrentView() {
         <div class="tree-pane">
           <div style="padding:10px;border-bottom:1px solid var(--border-glass);display:flex;justify-content:space-between;align-items:center;gap:6px">
             <strong id="treeHeaderTitle" style="font-size:11.5px;color:var(--cyan)">ANATOMY TREE</strong>
-            <button class="chip" onclick="state.hiddenKeys.clear(); state.isolatedKey=null; state.layers={organs:true,vessels:true,nerves:true,skeleton:true,muscles:false,skin:true}; state.skinXray=true; state.skeletonXray=true; updateTreePane(); renderLayerChips(); emitState();">Reset</button>
+            <button class="chip" onclick="state.hiddenKeys.clear(); state.isolatedKey=null; state.layers={organs:true,vessels:true,nerves:true,skeleton:true,muscles:false,skin:false}; state.skinXray=true; state.skeletonXray=false; setCameraPreset('torso'); updateTreePane(); renderLayerChips(); emitState();">Reset</button>
           </div>
           <div id="treeModeTabs" style="display:flex;gap:6px;padding:8px 10px 0">
             <button class="chip ${!state.treeByRegion ? 'active' : ''}" style="flex:1" onclick="state.treeByRegion=false; updateTreePane();">By System</button>
@@ -1996,12 +2154,13 @@ function renderCurrentView() {
           </div>
 
           <div class="hud-bottom" id="hudBottomCam">
+            <button class="chip active" onclick="setCameraPreset('torso')">Torso</button>
+            <button class="chip" onclick="setCameraPreset('full')">Full Body</button>
+            <button class="chip" onclick="setCameraPreset('head')">Head</button>
             <button class="chip" onclick="setCameraPreset('front')">Front</button>
             <button class="chip" onclick="setCameraPreset('back')">Back</button>
             <button class="chip" onclick="setCameraPreset('left')">Left</button>
             <button class="chip" onclick="setCameraPreset('right')">Right</button>
-            <button class="chip" onclick="setCameraPreset('torso')">Organs</button>
-            <button class="chip active" onclick="setCameraPreset('reset')">Reset</button>
           </div>
 
           <div class="attr-bar" id="attrBar"></div>
