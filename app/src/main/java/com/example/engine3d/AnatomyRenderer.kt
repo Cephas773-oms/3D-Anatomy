@@ -4,7 +4,9 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.data.OrgansData
+import com.example.model.AnatomyLayerMode
 import com.example.model.CameraViewPreset
+import com.example.model.OrganCategory
 import com.example.model.OrganSystemId
 import com.example.model.Vec3
 import java.nio.FloatBuffer
@@ -15,7 +17,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -23,11 +25,14 @@ data class RenderSceneConfig(
     val selectedOrganId: String? = null,
     val hoveredOrganId: String? = null,
     val activeSystem: OrganSystemId = OrganSystemId.ALL,
+    val layerMode: AnatomyLayerMode = AnatomyLayerMode.FULL_STUDIO,
     val hiddenOrganIds: Set<String> = emptySet(),
     val isolatedOrganId: String? = null,
-    val showBodyShell: Boolean = true,
+    val showBodyShell: Boolean = false,
     val showSkeletalOverlay: Boolean = true,
-    val showMuscularOverlay: Boolean = false
+    val showMuscularOverlay: Boolean = false,
+    val physiologyPlaying: Boolean = true,
+    val heartRateBpm: Int = 72
 )
 
 private class GpuMesh(
@@ -45,19 +50,19 @@ class AnatomyRenderer(
     @Volatile
     var sceneConfig: RenderSceneConfig = RenderSceneConfig()
 
-    // Smoothly interpolated camera state
-    private var curYawDeg = 18f
-    private var curPitchDeg = 12f
-    private var curDistance = 3.25f
+    // Studio hero framing on launch (thorax, shoulders, vessels, nerves, viscera)
+    private var curYawDeg = 22f
+    private var curPitchDeg = 8f
+    private var curDistance = 2.05f
     private var curTargetX = 0f
-    private var curTargetY = 0.25f
+    private var curTargetY = 0.48f
     private var curTargetZ = 0f
 
-    @Volatile var targetYawDeg = 18f
-    @Volatile var targetPitchDeg = 12f
-    @Volatile var targetDistance = 3.25f
+    @Volatile var targetYawDeg = 22f
+    @Volatile var targetPitchDeg = 8f
+    @Volatile var targetDistance = 2.05f
     @Volatile var targetFocusX = 0f
-    @Volatile var targetFocusY = 0.25f
+    @Volatile var targetFocusY = 0.48f
     @Volatile var targetFocusZ = 0f
 
     private var viewportWidth = 1
@@ -67,7 +72,6 @@ class AnatomyRenderer(
     private val viewMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
-    private val normalMatrix = FloatArray(16)
 
     private var shaderProgram = 0
     private var aPosition = 0
@@ -79,13 +83,15 @@ class AnatomyRenderer(
     private var uAlpha = 0
     private var uEmissive = 0
     private var uRimStrength = 0
+    private var uGlossiness = 0
 
     private val gpuMeshes = HashMap<String, GpuMesh>()
     private var bodyShellGpu: GpuMesh? = null
-    private var startTimeNs = System.nanoTime()
+    private var simTimeSec = 0f
+    private var lastFrameNs = System.nanoTime()
 
     private val heartIds = setOf("right_atrium", "left_atrium", "right_ventricle", "left_ventricle", "aorta")
-    private val lungIds = setOf("right_lung", "left_lung")
+    private val lungIds = setOf("right_lung", "left_lung", "ribcage")
 
     @Volatile
     var meshVersionToSync = 0
@@ -95,9 +101,9 @@ class AnatomyRenderer(
         targetYawDeg = preset.yawDeg
         targetPitchDeg = preset.pitchDeg
         if (preset == CameraViewPreset.RESET) {
-            targetDistance = 3.25f
+            targetDistance = 2.05f
             targetFocusX = 0f
-            targetFocusY = 0.25f
+            targetFocusY = 0.48f
             targetFocusZ = 0f
         }
     }
@@ -106,7 +112,7 @@ class AnatomyRenderer(
         targetFocusX = target.x
         targetFocusY = target.y
         targetFocusZ = target.z
-        targetDistance = distance.coerceIn(0.65f, 4.8f)
+        targetDistance = distance.coerceIn(0.60f, 4.8f)
     }
 
     fun orbitBy(deltaYaw: Float, deltaPitch: Float) {
@@ -115,7 +121,7 @@ class AnatomyRenderer(
     }
 
     fun zoomBy(scaleFactor: Float) {
-        targetDistance = (targetDistance / scaleFactor).coerceIn(0.55f, 5.2f)
+        targetDistance = (targetDistance / scaleFactor).coerceIn(0.50f, 5.2f)
     }
 
     fun panBy(dxScreen: Float, dyScreen: Float) {
@@ -155,12 +161,11 @@ class AnatomyRenderer(
         var bestDist = Float.MAX_VALUE
 
         for (organ in OrgansData.allOrgans) {
-            if (!isOrganVisible(organ.id, organ.isBodyOverlay, cfg)) continue
+            if (!isOrganVisible(organ.id, cfg)) continue
             val gpu = gpuMeshes[organ.id] ?: continue
-            // Prefer internal organs over outer overlays if both intersect near same depth
             val hitDist = rayHitMeshOrSphere(origin, dir, gpu.meshData)
             if (hitDist != null) {
-                val effectiveDist = if (organ.isBodyOverlay) hitDist + 0.14f else hitDist
+                val effectiveDist = if (organ.isBodyOverlay) hitDist + 0.08f else hitDist
                 if (effectiveDist < bestDist) {
                     bestDist = effectiveDist
                     bestOrganId = organ.id
@@ -171,7 +176,6 @@ class AnatomyRenderer(
     }
 
     private fun rayHitMeshOrSphere(origin: Vec3, dir: Vec3, mesh: MeshData): Float? {
-        // Fast bounding sphere reject
         val ocX = origin.x - mesh.center.x
         val ocY = origin.y - mesh.center.y
         val ocZ = origin.z - mesh.center.z
@@ -181,7 +185,6 @@ class AnatomyRenderer(
         val disc = b * b - c
         if (disc < 0f) return null
 
-        // Exact Moller-Trumbore ray-triangle test across mesh
         var closestT = Float.MAX_VALUE
         val pos = mesh.positions
         val idx = mesh.indices
@@ -229,7 +232,8 @@ class AnatomyRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.016f, 0.035f, 0.078f, 1f)
+        // Clinical obsidian-black studio background matching BioDigital medical visualization
+        GLES20.glClearColor(0.012f, 0.016f, 0.024f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
@@ -244,6 +248,7 @@ class AnatomyRenderer(
         uAlpha = GLES20.glGetUniformLocation(shaderProgram, "uAlpha")
         uEmissive = GLES20.glGetUniformLocation(shaderProgram, "uEmissive")
         uRimStrength = GLES20.glGetUniformLocation(shaderProgram, "uRimStrength")
+        uGlossiness = GLES20.glGetUniformLocation(shaderProgram, "uGlossiness")
 
         syncMeshesFromRepo()
     }
@@ -276,7 +281,7 @@ class AnatomyRenderer(
         viewportHeight = max(height, 1)
         GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 40f, aspect, 0.08f, 30f)
+        Matrix.perspectiveM(projMatrix, 0, 38f, aspect, 0.08f, 30f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -284,7 +289,15 @@ class AnatomyRenderer(
             syncMeshesFromRepo()
         }
 
-        // Smooth camera damping
+        val nowNs = System.nanoTime()
+        val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNs = nowNs
+
+        val cfg = sceneConfig
+        if (cfg.physiologyPlaying) {
+            simTimeSec += dt
+        }
+
         val lerp = 0.16f
         curYawDeg += (targetYawDeg - curYawDeg) * lerp
         curPitchDeg += (targetPitchDeg - curPitchDeg) * lerp
@@ -312,52 +325,61 @@ class AnatomyRenderer(
         GLES20.glUseProgram(shaderProgram)
         GLES20.glUniform3f(uCameraPos, camX, camY, camZ)
 
-        val elapsedSec = (System.nanoTime() - startTimeNs) / 1_000_000_000f
-        val heartbeat = 1f + 0.025f * max(0f, sin(elapsedSec * 4.5f))
-        val breath = 1f + 0.018f * sin(elapsedSec * 1.4f)
-        val selectPulse = 0.28f + 0.14f * sin(elapsedSec * 4.0f)
+        // Realistic Physiological Waveforms
+        val beatHz = cfg.heartRateBpm / 60f
+        val systoleWave = max(0f, sin(simTimeSec * beatHz * 2f * PI.toFloat())).pow(3f)
+        val heartbeatScale = if (cfg.physiologyPlaying) 1f + 0.032f * systoleWave else 1f
+        val breathPhase = sin(simTimeSec * 0.24f * 2f * PI.toFloat())
+        val breathScale = if (cfg.physiologyPlaying) 1f + 0.015f * breathPhase else 1f
+        val nervePulse = if (cfg.physiologyPlaying) 0.08f + 0.10f * max(0f, sin(simTimeSec * 3.2f)) else 0.04f
+        val selectPulse = 0.26f + 0.12f * sin(simTimeSec * 4.2f)
 
-        val cfg = sceneConfig
-
-        // Pass 1: Opaque / active system organs
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDepthMask(true)
 
         val translucentQueue = ArrayList<Pair<GpuMesh, RenderMeta>>()
 
         for (organ in OrgansData.allOrgans) {
-            if (!isOrganVisible(organ.id, organ.isBodyOverlay, cfg)) continue
+            if (!isOrganVisible(organ.id, cfg)) continue
             val gpu = gpuMeshes[organ.id] ?: continue
 
             val isSelected = cfg.selectedOrganId == organ.id
             val isHovered = cfg.hoveredOrganId == organ.id
             val inActiveSystem = cfg.activeSystem == OrganSystemId.ALL || organ.systems.contains(cfg.activeSystem)
 
-            val shouldGhost = (!inActiveSystem && !isSelected) ||
-                (organ.id == "ribcage" && cfg.activeSystem != OrganSystemId.SKELETAL && !isSelected) ||
-                (organ.id == "skull" && cfg.activeSystem != OrganSystemId.SKELETAL && !isSelected) ||
-                (organ.category == com.example.model.OrganCategory.MUSCULAR && cfg.activeSystem != OrganSystemId.MUSCULAR && !isSelected)
+            val shouldGhost = !inActiveSystem && !isSelected
+
+            val physEmissive = when (organ.id) {
+                "arterial_tree", "aorta" -> 0.14f * systoleWave
+                "peripheral_nerves" -> nervePulse
+                "lymphatic_system" -> 0.06f
+                else -> 0f
+            }
 
             val meta = RenderMeta(
-                organId = organ.id,
                 r = organ.colorRgb.first,
                 g = organ.colorRgb.second,
                 b = organ.colorRgb.third,
                 alpha = when {
                     isSelected -> 1f
-                    shouldGhost -> 0.18f
+                    shouldGhost -> 0.14f
                     else -> 1f
                 },
                 emissive = when {
                     isSelected -> selectPulse
                     isHovered -> 0.22f
-                    inActiveSystem && cfg.activeSystem != OrganSystemId.ALL -> 0.08f
-                    else -> 0.0f
+                    inActiveSystem && cfg.activeSystem != OrganSystemId.ALL -> 0.08f + physEmissive
+                    else -> physEmissive
                 },
-                rimStrength = if (isSelected) 0.85f else 0.35f,
+                rimStrength = when {
+                    isSelected -> 0.72f
+                    organ.category == OrganCategory.SKELETAL -> 0.10f
+                    else -> 0.16f
+                },
+                glossiness = organ.glossiness,
                 scalePulse = when {
-                    organ.id in heartIds -> heartbeat
-                    organ.id in lungIds -> breath
+                    organ.id in heartIds -> heartbeatScale
+                    organ.id in lungIds -> breathScale
                     else -> 1f
                 }
             )
@@ -365,17 +387,17 @@ class AnatomyRenderer(
             if (meta.alpha < 0.99f) {
                 translucentQueue.add(gpu to meta)
             } else {
-                drawGpuMesh(gpu, meta, camX, camY, camZ)
+                drawGpuMesh(gpu, meta)
             }
         }
 
-        // Pass 2: Translucent ghosted organs + Holographic Human Body Shell
+        // Translucent ghosted organs + optional Body Silhouette Shell
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
 
         for ((gpu, meta) in translucentQueue) {
-            drawGpuMesh(gpu, meta, camX, camY, camZ)
+            drawGpuMesh(gpu, meta)
         }
 
         if (cfg.showBodyShell && cfg.isolatedOrganId == null) {
@@ -383,16 +405,15 @@ class AnatomyRenderer(
                 drawGpuMesh(
                     shell,
                     RenderMeta(
-                        organId = "body_shell",
-                        r = 0.18f,
-                        g = 0.68f,
-                        b = 0.95f,
-                        alpha = 0.13f,
-                        emissive = 0.03f,
-                        rimStrength = 0.92f,
+                        r = 0.24f,
+                        g = 0.65f,
+                        b = 0.90f,
+                        alpha = 0.10f,
+                        emissive = 0.02f,
+                        rimStrength = 0.80f,
+                        glossiness = 0.5f,
                         scalePulse = 1f
-                    ),
-                    camX, camY, camZ
+                    )
                 )
             }
         }
@@ -401,21 +422,49 @@ class AnatomyRenderer(
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
-    private fun isOrganVisible(organId: String, isBodyOverlay: Boolean, cfg: RenderSceneConfig): Boolean {
+    private fun isOrganVisible(organId: String, cfg: RenderSceneConfig): Boolean {
         if (cfg.isolatedOrganId != null) {
             return cfg.isolatedOrganId == organId
         }
         if (organId in cfg.hiddenOrganIds) return false
-        if (organId == "skull" || organId == "ribcage" || organId == "spine" || organId == "pelvis") {
+
+        // Layer Dissection Modes
+        when (cfg.layerMode) {
+            AnatomyLayerMode.VISCERA_VESSELS -> {
+                if (organId in setOf("skull", "clavicle_scapula", "ribcage", "upper_limb_bones", "lower_limb_bones", "musculature_torso", "musculature_limbs")) {
+                    return cfg.selectedOrganId == organId
+                }
+            }
+            AnatomyLayerMode.NEURO_VASCULAR -> {
+                val keep = setOf(
+                    "cerebrum", "cerebellum", "brainstem", "peripheral_nerves",
+                    "right_atrium", "left_atrium", "right_ventricle", "left_ventricle",
+                    "aorta", "arterial_tree", "venous_tree", "lymphatic_system", "spine"
+                )
+                if (organId !in keep && cfg.selectedOrganId != organId) return false
+            }
+            AnatomyLayerMode.SKELETAL_ONLY -> {
+                val skel = setOf("skull", "clavicle_scapula", "ribcage", "spine", "upper_limb_bones", "pelvis", "lower_limb_bones")
+                if (organId !in skel && cfg.selectedOrganId != organId) return false
+            }
+            AnatomyLayerMode.FULL_STUDIO, AnatomyLayerMode.MUSCULAR_SURFACE -> Unit
+        }
+
+        val isSkeletal = organId in setOf("skull", "clavicle_scapula", "ribcage", "spine", "upper_limb_bones", "pelvis", "lower_limb_bones")
+        if (isSkeletal) {
             return cfg.showSkeletalOverlay || cfg.activeSystem == OrganSystemId.SKELETAL || cfg.selectedOrganId == organId
         }
-        if (organId == "musculature_torso" || organId == "musculature_limbs") {
-            return cfg.showMuscularOverlay || cfg.activeSystem == OrganSystemId.MUSCULAR || cfg.selectedOrganId == organId
+        val isMuscular = organId in setOf("musculature_torso", "musculature_limbs")
+        if (isMuscular) {
+            return cfg.showMuscularOverlay ||
+                cfg.layerMode == AnatomyLayerMode.MUSCULAR_SURFACE ||
+                cfg.activeSystem == OrganSystemId.MUSCULAR ||
+                cfg.selectedOrganId == organId
         }
         return true
     }
 
-    private fun drawGpuMesh(gpu: GpuMesh, meta: RenderMeta, camX: Float, camY: Float, camZ: Float) {
+    private fun drawGpuMesh(gpu: GpuMesh, meta: RenderMeta) {
         Matrix.setIdentityM(modelMatrix, 0)
         if (meta.scalePulse != 1f) {
             val c = gpu.meshData.center
@@ -434,6 +483,7 @@ class AnatomyRenderer(
         GLES20.glUniform1f(uAlpha, meta.alpha)
         GLES20.glUniform1f(uEmissive, meta.emissive)
         GLES20.glUniform1f(uRimStrength, meta.rimStrength)
+        GLES20.glUniform1f(uGlossiness, meta.glossiness)
 
         gpu.posBuf.position(0)
         GLES20.glEnableVertexAttribArray(aPosition)
@@ -473,13 +523,13 @@ class AnatomyRenderer(
     }
 
     private data class RenderMeta(
-        val organId: String,
         val r: Float,
         val g: Float,
         val b: Float,
         val alpha: Float,
         val emissive: Float,
         val rimStrength: Float,
+        val glossiness: Float,
         val scalePulse: Float
     )
 
@@ -506,21 +556,25 @@ class AnatomyRenderer(
             uniform float uAlpha;
             uniform float uEmissive;
             uniform float uRimStrength;
+            uniform float uGlossiness;
             varying vec3 vWorldPos;
             varying vec3 vWorldNormal;
             void main() {
                 vec3 N = normalize(vWorldNormal);
                 vec3 V = normalize(uCameraPos - vWorldPos);
-                // Key warm-white surgical light + cool cyan rim light
-                vec3 L1 = normalize(vec3(1.5, 2.2, 2.4));
-                vec3 L2 = normalize(vec3(-2.0, 0.6, -1.5));
+                // Three-point clinical studio lighting for crisp anatomical depth
+                vec3 L1 = normalize(vec3(1.6, 2.4, 2.6));
+                vec3 L2 = normalize(vec3(-2.1, 0.5, 1.0));
+                vec3 L3 = normalize(vec3(0.0, -1.2, -2.0));
                 float diff1 = max(dot(N, L1), 0.0);
-                float diff2 = max(dot(N, L2), 0.0) * 0.42;
+                float diff2 = max(dot(N, L2), 0.0) * 0.36;
+                float diff3 = max(dot(N, L3), 0.0) * 0.22;
                 vec3 H1 = normalize(L1 + V);
-                float spec = pow(max(dot(N, H1), 0.0), 32.0) * 0.45;
-                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
-                vec3 rimColor = vec3(0.0, 0.90, 1.0) * fresnel * uRimStrength;
-                vec3 lit = uBaseColor * (0.28 + 0.72 * diff1 + diff2) + vec3(spec) + rimColor + uBaseColor * uEmissive;
+                float shininess = mix(14.0, 56.0, uGlossiness);
+                float spec = pow(max(dot(N, H1), 0.0), shininess) * (0.20 + 0.55 * uGlossiness);
+                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+                vec3 rimColor = vec3(0.55, 0.88, 1.0) * fresnel * uRimStrength;
+                vec3 lit = uBaseColor * (0.22 + 0.78 * diff1 + diff2 + diff3) + vec3(spec) + rimColor + uBaseColor * uEmissive;
                 gl_FragColor = vec4(lit, uAlpha);
             }
         """

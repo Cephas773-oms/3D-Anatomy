@@ -5,10 +5,11 @@ import androidx.compose.ui.graphics.Color
 enum class OrganCategory(val label: String, val folderName: String) {
     BRAIN("Brain & Neuroanatomy", "brain"),
     HEART("Heart & Great Vessels", "heart"),
+    VASCULAR("Arteries, Veins & Lymphatics", "vascular"),
     RESPIRATORY("Respiratory System", "respiratory"),
     DIGESTIVE("Digestive System", "digestive"),
     URINARY("Urinary System", "urinary"),
-    OTHER("Endocrine & Lymphatic", "other"),
+    OTHER("Endocrine & Glands", "other"),
     SKELETAL("Skeletal Framework", "skeletal"),
     MUSCULAR("Muscular Layer", "muscular")
 }
@@ -27,12 +28,29 @@ enum class OrganSystemId(val displayName: String) {
     INTEGUMENTARY("Integumentary System")
 }
 
+enum class BodyRegion(val label: String) {
+    HEAD_NECK("Head & Neck"),
+    THORAX("Thorax & Chest"),
+    ABDOMEN("Abdomen"),
+    PELVIS("Pelvis"),
+    UPPER_LIMBS("Upper Limbs"),
+    LOWER_LIMBS("Lower Limbs")
+}
+
+enum class AnatomyLayerMode(val label: String) {
+    FULL_STUDIO("Full Dissection"),
+    VISCERA_VESSELS("Viscera & Vessels"),
+    NEURO_VASCULAR("Neuro-Vascular"),
+    SKELETAL_ONLY("Skeletal Focus"),
+    MUSCULAR_SURFACE("Muscular Surface")
+}
+
 enum class CameraViewPreset(val label: String, val yawDeg: Float, val pitchDeg: Float) {
     FRONT("Front", 0f, 8f),
     BACK("Back", 180f, 8f),
     LEFT("Left", -90f, 8f),
     RIGHT("Right", 90f, 8f),
-    RESET("Reset", 18f, 12f)
+    RESET("Reset", 22f, 10f)
 }
 
 enum class DifficultyLevel(val label: String) {
@@ -55,6 +73,7 @@ data class OrganInfo(
     val name: String,
     val latinName: String,
     val category: OrganCategory,
+    val region: BodyRegion,
     val systems: List<OrganSystemId>,
     val description: String,
     val location: String,
@@ -63,6 +82,7 @@ data class OrganInfo(
     val clinicalRelevance: String,
     val interestingFacts: List<String>,
     val colorRgb: Triple<Float, Float, Float>,
+    val glossiness: Float = 0.45f,
     val focusTarget: Vec3,
     val focusDistance: Float,
     val assetRelativePath: String,

@@ -5,13 +5,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.LessonsData
 import com.example.data.OrgansData
 import com.example.data.QuizQuestionsData
 import com.example.data.SystemsData
 import com.example.engine3d.AnatomyRenderer
 import com.example.engine3d.ModelRepository
 import com.example.engine3d.RenderSceneConfig
+import com.example.model.AnatomyLayerMode
 import com.example.model.AppNavItem
 import com.example.model.CameraViewPreset
 import com.example.model.DifficultyLevel
@@ -43,7 +43,7 @@ data class QuizUiState(
     val streak: Int = 0,
     val bestStreak: Int = 0,
     val isCompleted: Boolean = false,
-    val answeredMap: Map<OrganSystemId, Pair<Int, Int>> = emptyMap() // system -> (correct, total)
+    val answeredMap: Map<OrganSystemId, Pair<Int, Int>> = emptyMap()
 )
 
 data class LearningUiState(
@@ -57,12 +57,15 @@ data class AnatomyUiState(
     val navHistory: List<AppNavItem> = emptyList(),
     val selectedOrganId: String? = "left_ventricle",
     val activeSystem: OrganSystemId = OrganSystemId.ALL,
+    val layerMode: AnatomyLayerMode = AnatomyLayerMode.FULL_STUDIO,
     val hiddenOrganIds: Set<String> = emptySet(),
     val isolatedOrganId: String? = null,
-    val showBodyShell: Boolean = true,
+    val showBodyShell: Boolean = false,
     val showSkeletalOverlay: Boolean = true,
     val showMuscularOverlay: Boolean = false,
-    val recentOrganIds: List<String> = listOf("left_ventricle", "cerebrum", "right_lung", "liver"),
+    val physiologyPlaying: Boolean = true,
+    val heartRateBpm: Int = 72,
+    val recentOrganIds: List<String> = listOf("left_ventricle", "arterial_tree", "peripheral_nerves", "liver", "cerebrum"),
     val searchQuery: String = "",
     val isSearchOpen: Boolean = false,
     val searchResults: List<SearchHit> = emptyList(),
@@ -140,7 +143,6 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
             )
         }
 
-        // Auto-focus camera when switching via system sidebar item
         when (item) {
             AppNavItem.SKELETAL_SYSTEM,
             AppNavItem.MUSCULAR_SYSTEM,
@@ -236,6 +238,17 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         syncRendererScene()
     }
 
+    fun setLayerMode(mode: AnatomyLayerMode) {
+        _uiState.update {
+            it.copy(
+                layerMode = mode,
+                isolatedOrganId = null,
+                showMuscularOverlay = if (mode == AnatomyLayerMode.MUSCULAR_SURFACE) true else it.showMuscularOverlay
+            )
+        }
+        syncRendererScene()
+    }
+
     fun toggleOrganVisibility(organId: String) {
         _uiState.update { state ->
             val nextHidden = if (organId in state.hiddenOrganIds) {
@@ -248,12 +261,27 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         syncRendererScene()
     }
 
+    fun toggleGroupVisibility(organIds: List<String>) {
+        _uiState.update { state ->
+            val allHidden = organIds.isNotEmpty() && organIds.all { it in state.hiddenOrganIds }
+            val nextHidden = if (allHidden) {
+                state.hiddenOrganIds - organIds.toSet()
+            } else {
+                state.hiddenOrganIds + organIds.toSet()
+            }
+            state.copy(hiddenOrganIds = nextHidden)
+        }
+        syncRendererScene()
+    }
+
     fun showAllOrgans() {
         _uiState.update {
             it.copy(
                 hiddenOrganIds = emptySet(),
                 isolatedOrganId = null,
-                activeSystem = OrganSystemId.ALL
+                activeSystem = OrganSystemId.ALL,
+                layerMode = AnatomyLayerMode.FULL_STUDIO,
+                showSkeletalOverlay = true
             )
         }
         syncRendererScene()
@@ -282,6 +310,24 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleMuscularOverlay() {
         _uiState.update { it.copy(showMuscularOverlay = !it.showMuscularOverlay) }
+        syncRendererScene()
+    }
+
+    fun togglePhysiologyPlaying() {
+        _uiState.update { it.copy(physiologyPlaying = !it.physiologyPlaying) }
+        syncRendererScene()
+    }
+
+    fun cycleHeartRate() {
+        _uiState.update { state ->
+            val nextBpm = when (state.heartRateBpm) {
+                60 -> 72
+                72 -> 105
+                105 -> 135
+                else -> 60
+            }
+            state.copy(heartRateBpm = nextBpm)
+        }
         syncRendererScene()
     }
 
@@ -328,6 +374,7 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
                         isSearchOpen = false,
                         activeSystem = OrganSystemId.ALL,
                         isolatedOrganId = null,
+                        layerMode = AnatomyLayerMode.FULL_STUDIO,
                         showSkeletalOverlay = if (hit.organ.category == OrganCategory.SKELETAL) true else it.showSkeletalOverlay,
                         showMuscularOverlay = if (hit.organ.category == OrganCategory.MUSCULAR) true else it.showMuscularOverlay
                     )
@@ -362,7 +409,7 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
                     val matched = organ.importantStructures.first { it.lowercase().contains(q) }
                     "Structure: $matched"
                 }
-                organ.location.lowercase().contains(q) -> "Region match"
+                organ.region.label.lowercase().contains(q) || organ.location.lowercase().contains(q) -> "Region: ${organ.region.label}"
                 organ.systems.any { it.displayName.lowercase().contains(q) } -> "System: ${organ.systems.first().displayName}"
                 organ.description.lowercase().contains(q) -> "Anatomical match"
                 else -> null
@@ -374,7 +421,6 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         return hits
     }
 
-    // ==================== CATEGORY FILTER ====================
     fun setCategoryFilter(cat: OrganCategory?) {
         _uiState.update { it.copy(selectedCategoryFilter = cat) }
     }
@@ -502,7 +548,8 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 activeSystem = systemId,
-                isolatedOrganId = null
+                isolatedOrganId = null,
+                layerMode = AnatomyLayerMode.FULL_STUDIO
             )
         }
         selectOrgan(organId, focusCamera = true, openExplorer = true)
@@ -557,11 +604,14 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         renderer.sceneConfig = RenderSceneConfig(
             selectedOrganId = s.selectedOrganId,
             activeSystem = s.activeSystem,
+            layerMode = s.layerMode,
             hiddenOrganIds = s.hiddenOrganIds,
             isolatedOrganId = s.isolatedOrganId,
             showBodyShell = s.showBodyShell,
             showSkeletalOverlay = s.showSkeletalOverlay,
-            showMuscularOverlay = s.showMuscularOverlay
+            showMuscularOverlay = s.showMuscularOverlay,
+            physiologyPlaying = s.physiologyPlaying,
+            heartRateBpm = s.heartRateBpm
         )
     }
 }

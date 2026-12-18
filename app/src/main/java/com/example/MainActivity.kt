@@ -238,6 +238,9 @@ private fun MainScreenContent(
             onSelectSystem = { sysId ->
                 viewModel.selectSystem(sysId, openExplorer = false)
             },
+            onSelectLayerMode = { mode ->
+                viewModel.setLayerMode(mode)
+            },
             onCameraPreset = { preset ->
                 viewModel.applyCameraPreset(preset)
             },
@@ -247,7 +250,10 @@ private fun MainScreenContent(
             onToggleBodyShell = { viewModel.toggleBodyShell() },
             onToggleSkeletal = { viewModel.toggleSkeletalOverlay() },
             onToggleMuscular = { viewModel.toggleMuscularOverlay() },
+            onTogglePhysiology = { viewModel.togglePhysiologyPlaying() },
+            onCycleHeartRate = { viewModel.cycleHeartRate() },
             onToggleOrganVisibility = { organId -> viewModel.toggleOrganVisibility(organId) },
+            onToggleGroupVisibility = { ids -> viewModel.toggleGroupVisibility(ids) },
             onShowAllOrgans = { viewModel.showAllOrgans() },
             onToggleIsolateOrgan = { organId -> viewModel.toggleIsolateOrgan(organId) },
             onSetInfoSheetExpanded = { expanded -> viewModel.setInfoSheetExpanded(expanded) },
