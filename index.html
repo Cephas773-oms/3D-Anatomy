@@ -1,0 +1,1628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ANATOMY 3D — Interactive Human Anatomy Explorer</title>
+  <style>
+    :root {
+      --bg-void: #040914;
+      --bg-deep: #071122;
+      --bg-surface: #0d1b33;
+      --bg-elevated: #132647;
+      --border-glass: rgba(56, 189, 248, 0.24);
+      --cyan: #00e5ff;
+      --blue: #38bdf8;
+      --text-primary: #f3f8ff;
+      --text-secondary: #a7bed8;
+      --text-muted: #6b85a6;
+      --danger: #f43f5e;
+      --success: #10b981;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg-void);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow: hidden;
+    }
+    .app-shell {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+    /* Sidebar */
+    .sidebar {
+      width: 248px;
+      background: linear-gradient(180deg, #071122 0%, #040914 100%);
+      border-right: 1px solid var(--border-glass);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 30;
+      transition: transform 0.25s ease;
+    }
+    .brand {
+      padding: 16px;
+      border-bottom: 1px solid var(--border-glass);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: radial-gradient(circle at 30% 30%, #00e5ff, #1d4ed8);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #040914;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
+    }
+    .brand h1 { font-size: 16px; letter-spacing: 0.4px; }
+    .brand p { font-size: 11px; color: var(--cyan); }
+    .nav-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-group {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      padding: 10px 10px 4px;
+    }
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: all 0.15s ease;
+    }
+    .nav-btn:hover { background: rgba(19, 38, 71, 0.55); color: var(--text-primary); }
+    .nav-btn.active {
+      background: linear-gradient(90deg, rgba(0, 229, 255, 0.16), rgba(19, 38, 71, 0.7));
+      border-color: rgba(0, 229, 255, 0.45);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    /* Main Column */
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100vh;
+    }
+    .topbar {
+      height: 58px;
+      background: rgba(7, 17, 34, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-glass);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .menu-toggle {
+      display: none;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-glass);
+      color: var(--cyan);
+      border-radius: 10px;
+      padding: 8px 11px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    .search-box {
+      flex: 1;
+      max-width: 440px;
+      position: relative;
+    }
+    .search-input {
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-glass);
+      border-radius: 12px;
+      padding: 9px 14px;
+      color: var(--text-primary);
+      font-size: 13px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--cyan); }
+    .search-dropdown {
+      position: absolute;
+      top: 44px;
+      left: 0;
+      right: 0;
+      background: var(--bg-deep);
+      border: 1px solid var(--cyan);
+      border-radius: 12px;
+      max-height: 320px;
+      overflow-y: auto;
+      z-index: 60;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7);
+      display: none;
+    }
+    .search-dropdown.open { display: block; }
+    .search-hit {
+      padding: 10px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .search-hit:hover { background: var(--bg-elevated); }
+
+    .view-container {
+      flex: 1;
+      overflow-y: auto;
+      position: relative;
+    }
+
+    /* Dashboard */
+    .page-pad { padding: 20px; max-width: 1220px; margin: 0 auto; }
+    .hero-card {
+      background: radial-gradient(circle at 80% 30%, rgba(0, 229, 255, 0.16), rgba(13, 27, 51, 0.92));
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 22px;
+      padding: 28px;
+      margin-bottom: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+    }
+    .hero-card h2 { font-size: 28px; margin-bottom: 6px; }
+    .hero-card p { color: var(--cyan); font-size: 14px; margin-bottom: 16px; }
+    .btn-primary {
+      background: var(--cyan);
+      color: #040914;
+      border: none;
+      border-radius: 12px;
+      padding: 11px 18px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      transition: transform 0.12s;
+    }
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-outline {
+      background: rgba(13, 27, 51, 0.8);
+      color: var(--text-primary);
+      border: 1px solid var(--border-glass);
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-outline:hover { border-color: var(--cyan); color: var(--cyan); }
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .glass-card {
+      background: linear-gradient(180deg, rgba(19, 38, 71, 0.72), rgba(13, 27, 51, 0.72));
+      border: 1px solid var(--border-glass);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .glass-card.clickable { cursor: pointer; }
+    .glass-card.clickable:hover { border-color: var(--cyan); }
+    .stat-num { font-size: 26px; font-weight: 800; color: var(--cyan); }
+    .muted { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+
+    /* 3D Explorer 3-Pane Studio */
+    .explorer-layout {
+      display: flex;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: #030508;
+    }
+    .tree-pane {
+      width: 265px;
+      background: rgba(5, 9, 18, 0.96);
+      border-right: 1px solid var(--border-glass);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .tree-scroll { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .tree-group {
+      background: rgba(10, 18, 34, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.16);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .tree-group-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .tree-items { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 3px; }
+    .tree-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .tree-item:hover { background: rgba(56, 189, 248, 0.1); color: var(--text-primary); }
+    .tree-item.active { background: rgba(0, 229, 255, 0.16); color: var(--cyan); font-weight: 600; }
+    .eye-btn {
+      background: transparent;
+      border: none;
+      color: var(--cyan);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 2px 5px;
+      opacity: 0.85;
+    }
+    .eye-btn.hidden { color: var(--text-muted); opacity: 0.5; }
+
+    .viewport-pane {
+      flex: 1;
+      position: relative;
+      min-width: 0;
+      background: radial-gradient(circle at center, #0c121e 0%, #020408 100%);
+    }
+    #threeCanvasWrap { width: 100%; height: 100%; }
+    .hud-top {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-top > * { pointer-events: auto; }
+    .chip {
+      background: rgba(7, 14, 28, 0.86);
+      border: 1px solid var(--border-glass);
+      color: var(--text-secondary);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: rgba(0, 229, 255, 0.2);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .hud-bottom {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      background: rgba(7, 14, 28, 0.88);
+      border: 1px solid var(--border-glass);
+      padding: 6px 10px;
+      border-radius: 14px;
+      z-index: 10;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .info-pane {
+      width: 340px;
+      background: rgba(7, 15, 30, 0.96);
+      border-left: 1px solid var(--border-glass);
+      overflow-y: auto;
+      padding: 16px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .info-block {
+      background: rgba(13, 27, 51, 0.7);
+      border: 1px solid rgba(56, 189, 248, 0.16);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .info-block h4 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .tag-pill {
+      display: inline-block;
+      background: rgba(0, 229, 255, 0.12);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      color: var(--cyan);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      margin: 2px;
+    }
+
+    /* Quiz */
+    .quiz-opt {
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px;
+      margin-top: 8px;
+      border-radius: 12px;
+      background: var(--bg-deep);
+      border: 1px solid var(--border-glass);
+      color: var(--text-primary);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .quiz-opt.selected { border-color: var(--cyan); background: rgba(0, 229, 255, 0.12); }
+    .quiz-opt.correct { border-color: var(--success); background: rgba(16, 185, 129, 0.18); }
+    .quiz-opt.wrong { border-color: var(--danger); background: rgba(244, 63, 94, 0.18); }
+
+    @media (max-width: 960px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        transform: translateX(-100%);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .menu-toggle { display: inline-block; }
+      .explorer-layout { flex-direction: column; overflow-y: auto; }
+      .tree-pane { width: 100%; max-height: 210px; border-right: none; border-bottom: 1px solid var(--border-glass); }
+      .viewport-pane { min-height: 430px; }
+      .info-pane { width: 100%; border-left: none; border-top: 1px solid var(--border-glass); }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-badge">A3D</div>
+      <div>
+        <h1>ANATOMY 3D</h1>
+        <p>Medical Visualization</p>
+      </div>
+    </div>
+    <div class="nav-list" id="navList"></div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
+      <div class="search-box">
+        <input class="search-input" id="globalSearch" placeholder="Search organs, structures, systems (e.g. heart, cerebrum, aorta)..." />
+        <div class="search-dropdown" id="searchDropdown"></div>
+      </div>
+      <button class="btn-primary" onclick="navigate('explorer')">3D Studio</button>
+    </header>
+
+    <main class="view-container" id="viewContainer"></main>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* ===================== SCIENTIFIC DATA ===================== */
+const SYSTEMS = [
+  { id: 'all', name: 'All Systems', color: '#00e5ff', desc: 'Complete multi-layered human anatomy studio.' },
+  { id: 'skeletal', name: 'Skeletal System', color: '#e2e8f0', desc: '206 bones forming rigid protection, leverage, and hematopoiesis.' },
+  { id: 'cardiovascular', name: 'Cardiovascular System', color: '#ef4444', desc: 'Four-chambered heart, systemic arteries, veins, and lymphatic drainage.' },
+  { id: 'nervous', name: 'Nervous System', color: '#bef264', desc: 'Brain, brainstem, spinal cord, brachial plexus, intercostal & sciatic nerves.' },
+  { id: 'respiratory', name: 'Respiratory System', color: '#fb7185', desc: 'Trachea, bronchi, and multi-lobed lungs driving alveolar gas exchange.' },
+  { id: 'digestive', name: 'Digestive System', color: '#10b981', desc: 'Salivary glands, liver, gallbladder, stomach, pancreas, and intestines.' },
+  { id: 'urinary', name: 'Urinary System', color: '#f97316', desc: 'Paired retroperitoneal kidneys, ureters, and urinary bladder.' },
+  { id: 'endocrine', name: 'Endocrine System', color: '#a855f7', desc: 'Thyroid, pancreatic islets, and neuroendocrine hormonal regulation.' },
+  { id: 'muscular', name: 'Muscular System', color: '#dc2626', desc: 'Thoracic, abdominal, and appendicular skeletal muscle layers.' }
+];
+
+const ORGANS = [
+  { id: 'cerebrum', name: 'Cerebrum', latin: 'Telencephalon', sys: ['nervous', 'endocrine'], region: 'Head & Neck', color: 0xebbaa0, focus: [0, 1.44, 0.02], dist: 0.9,
+    desc: 'Largest region of the brain divided into left and right cortical hemispheres with folded gyri and sulci.',
+    loc: 'Superior cranial cavity above the tentorium cerebelli.',
+    fn: ['Executive cognition, speech, and memory', 'Voluntary motor initiation', 'Conscious sensory processing'],
+    struct: ['Frontal, Parietal, Temporal & Occipital Lobes', 'Corpus Callosum', 'Hippocampus'],
+    clin: 'MCA stroke causes contralateral hemiparesis; Alzheimer’s degeneration affects cortical/hippocampal memory.',
+    facts: ['Consumes ~20% of resting body oxygen.', 'Contains ~16 billion cortical neurons.'] },
+  { id: 'cerebellum', name: 'Cerebellum', latin: 'Cerebellum', sys: ['nervous'], region: 'Head & Neck', color: 0xd6967a, focus: [0, 1.32, -0.10], dist: 0.85,
+    desc: 'Densely foliated posterior brain structure containing over half of all CNS neurons.',
+    loc: 'Posterior cranial fossa behind the pons and beneath the occipital lobes.',
+    fn: ['Fine motor coordination and timing', 'Posture and equilibrium', 'Procedural motor learning'],
+    struct: ['Cerebellar Vermis', 'Lateral Hemispheres', 'Arbor Vitae'],
+    clin: 'Lesions cause ipsilateral ataxia, dysmetria, and intention tremor.',
+    facts: ['Holds ~69 billion neurons.', 'Controls the same (ipsilateral) side of the body.'] },
+  { id: 'brainstem', name: 'Brainstem', latin: 'Truncus Encephali', sys: ['nervous', 'respiratory'], region: 'Head & Neck', color: 0xebd69e, focus: [0, 1.28, -0.02], dist: 0.85,
+    desc: 'Midbrain, pons, and medulla oblongata connecting the brain to the spinal cord.',
+    loc: 'Ventral posterior cranial fossa passing through the foramen magnum.',
+    fn: ['Autonomic breathing and heart rate control', 'Cranial nerves III–XII relay', 'Sleep-wake arousal'],
+    struct: ['Midbrain', 'Pons', 'Medulla Oblongata'],
+    clin: 'Compression of the medulla causes rapid cardiorespiratory arrest.',
+    facts: ['~90% of corticospinal motor tracts cross at the medullary pyramids.'] },
+  { id: 'right_atrium', name: 'Right Atrium', latin: 'Atrium Dextrum', sys: ['cardiovascular'], region: 'Thorax', color: 0xb84c57, focus: [-0.07, 0.62, 0.08], dist: 0.85,
+    desc: 'Upper-right cardiac chamber collecting systemic venous blood and housing the SA pacemaker node.',
+    loc: 'Right superior heart border posterior to the sternum.',
+    fn: ['Receives SVC/IVC venous return', 'Generates sinus rhythm at SA node', 'Delivers blood across tricuspid valve'],
+    struct: ['Sinoatrial (SA) Node', 'AV Node', 'Fossa Ovalis'],
+    clin: 'Origin site of atrial fibrillation and sinus node dysfunction.',
+    facts: ['Secretes ANP hormone to regulate blood volume.'] },
+  { id: 'left_atrium', name: 'Left Atrium', latin: 'Atrium Sinistrum', sys: ['cardiovascular'], region: 'Thorax', color: 0xd65257, focus: [0.05, 0.62, 0.04], dist: 0.85,
+    desc: 'Posterior-superior chamber receiving oxygenated blood from four pulmonary veins.',
+    loc: 'Posterior heart directly anterior to the esophagus.',
+    fn: ['Receives oxygenated pulmonary venous blood', 'Fills left ventricle via mitral valve'],
+    struct: ['4 Pulmonary Vein Ostia', 'Left Atrial Appendage', 'Mitral Valve'],
+    clin: 'Mitral stenosis enlarges the left atrium, risking clot formation in the appendage.',
+    facts: ['Receives ~5 liters of oxygenated blood per minute at rest.'] },
+  { id: 'right_ventricle', name: 'Right Ventricle', latin: 'Ventriculus Dexter', sys: ['cardiovascular'], region: 'Thorax', color: 0xc2484c, focus: [-0.04, 0.51, 0.10], dist: 0.85,
+    desc: 'Anterior crescent-shaped pump driving venous blood to the lungs at low pressure (~25 mmHg).',
+    loc: 'Anterior sternocostal surface of the heart.',
+    fn: ['Pumps blood through pulmonary valve to lungs', 'Protects delicate alveolar capillaries'],
+    struct: ['Trabeculae Carneae', 'Moderator Band', 'Tricuspid & Pulmonary Valves'],
+    clin: 'COPD or pulmonary embolism strains the right ventricle (cor pulmonale).',
+    facts: ['Wall thickness is one-third of the left ventricle.'] },
+  { id: 'left_ventricle', name: 'Left Ventricle', latin: 'Ventriculus Sinister', sys: ['cardiovascular'], region: 'Thorax', color: 0xd13d42, focus: [0.05, 0.49, 0.09], dist: 0.85,
+    desc: 'Thick-walled (~14 mm) muscular apex chamber ejecting blood at ~120 mmHg into the aorta.',
+    loc: 'Inferior-left cardiac apex pointing to the 5th intercostal space.',
+    fn: ['Maintains systemic arterial blood pressure', 'Ejects ~70 mL stroke volume per beat'],
+    struct: ['Thick Myocardium', 'Papillary Muscles', 'Aortic Valve'],
+    clin: 'Primary site of myocardial infarction (LAD occlusion) and hypertensive hypertrophy.',
+    facts: ['Contracts with a wringing torsional twist for maximum efficiency.'] },
+  { id: 'aorta', name: 'Aorta', latin: 'Aorta', sys: ['cardiovascular'], region: 'Thorax', color: 0xe0242e, focus: [0.01, 0.69, 0.06], dist: 0.95,
+    desc: 'Largest elastic artery curving over the heart and descending through thorax and abdomen.',
+    loc: 'Arises from left ventricle and descends anterior to the spine.',
+    fn: ['Distributes oxygenated blood systemically', 'Windkessel elastic recoil maintains diastolic pressure'],
+    struct: ['Ascending Aorta', 'Aortic Arch', 'Descending Thoracic & Abdominal Aorta'],
+    clin: 'Hypertension predisposes to aortic dissection and abdominal aortic aneurysm.',
+    facts: ['Expands ~10% radially with every systolic beat.'] },
+  { id: 'arterial_tree', name: 'Systemic Arterial Network', latin: 'Systema Arteriale', sys: ['cardiovascular'], region: 'Upper Limbs', color: 0xe61926, focus: [0, 0.52, 0.04], dist: 2.0,
+    desc: 'High-pressure oxygenated arterial branches: carotid, subclavian, brachial, radial/ulnar, and femoral arteries.',
+    loc: 'Branches throughout neck, arms, trunk, and legs.',
+    fn: ['Delivers O2 and nutrients to all tissues', 'Regulates regional vascular resistance'],
+    struct: ['Carotid Arteries', 'Subclavian & Brachial Arteries', 'Radial, Ulnar & Femoral Arteries'],
+    clin: 'Radial/brachial arteries measure pulse and blood pressure; carotid plaque risks stroke.',
+    facts: ['Total vascular length in an adult exceeds ~100,000 km.'] },
+  { id: 'venous_tree', name: 'Systemic Venous Network', latin: 'Systema Venosum', sys: ['cardiovascular'], region: 'Upper Limbs', color: 0x245cd9, focus: [0, 0.52, 0.02], dist: 2.0,
+    desc: 'Capacitance venous return network: internal jugular, SVC, IVC, subclavian, brachial, and femoral veins.',
+    loc: 'Courses parallel to arteries back to the right atrium.',
+    fn: ['Returns deoxygenated blood via one-way valves', 'Stores ~64% of circulating blood volume'],
+    struct: ['Superior & Inferior Vena Cava', 'Internal Jugular Veins', 'Cephalic, Basilic & Femoral Veins'],
+    clin: 'Deep vein thrombosis (DVT) in leg veins can embolize to the lungs.',
+    facts: ['Leg muscle contractions pump venous blood upward against gravity.'] },
+  { id: 'peripheral_nerves', name: 'Spinal Cord & Peripheral Nerves', latin: 'Systema Nervosum Periphericum', sys: ['nervous'], region: 'Upper Limbs', color: 0xc2eb40, focus: [0, 0.55, 0], dist: 2.1,
+    desc: 'Spinal cord, brachial plexus, median/radial/ulnar arm nerves, intercostal nerves, and sciatic leg nerves.',
+    loc: 'Exits vertebral canal into neck, thorax, arms, and legs.',
+    fn: ['Conducts motor signals up to 120 m/s', 'Transmits touch, pain, and proprioception', 'Executes spinal reflexes'],
+    struct: ['Spinal Cord', 'Brachial Plexus', 'Intercostal & Sciatic Nerves'],
+    clin: 'Median nerve compression causes carpal tunnel; L4–S1 root compression causes sciatica.',
+    facts: ['The sciatic nerve is the widest nerve in the human body.'] },
+  { id: 'lymphatic_system', name: 'Lymphatic Vessels & Nodes', latin: 'Systema Lymphaticum', sys: ['cardiovascular'], region: 'Thorax', color: 0x3dd95c, focus: [0, 0.68, 0.02], dist: 1.65,
+    desc: 'Thoracic duct, cervical nodes, and axillary lymph chains returning interstitial fluid and filtering pathogens.',
+    loc: 'Neck, axillae, mediastinum, and posterior thorax.',
+    fn: ['Recovers ~3–4 L/day of interstitial fluid', 'Activates adaptive lymphocytes', 'Absorbs dietary fats'],
+    struct: ['Thoracic Duct', 'Cervical Lymph Nodes', 'Axillary Lymph Nodes'],
+    clin: 'Infection or malignancy causes palpable lymphadenopathy.',
+    facts: ['Empties lymph into the left venous angle in the upper chest.'] },
+  { id: 'right_lung', name: 'Right Lung', latin: 'Pulmo Dexter', sys: ['respiratory'], region: 'Thorax', color: 0xdb808f, focus: [-0.17, 0.62, 0.02], dist: 1.15,
+    desc: 'Three-lobed spongy respiratory organ filling the right hemithorax.',
+    loc: 'Right chest cavity superior to the liver.',
+    fn: ['Diffuses O2 into hemoglobin', 'Exhales CO2 to balance blood pH', 'Produces surfactant'],
+    struct: ['Superior, Middle & Inferior Lobes', 'Horizontal & Oblique Fissures'],
+    clin: 'Aspirated objects more commonly enter the wider, steeper right main bronchus.',
+    facts: ['Combined alveolar area of both lungs is ~70 m².'] },
+  { id: 'left_lung', name: 'Left Lung', latin: 'Pulmo Sinister', sys: ['respiratory'], region: 'Thorax', color: 0xe08594, focus: [0.18, 0.62, 0.02], dist: 1.15,
+    desc: 'Two-lobed respiratory organ shaped with a cardiac notch for the heart.',
+    loc: 'Left chest cavity lateral to the pericardium.',
+    fn: ['Oxygenates pulmonary arterial blood', 'Clears CO2 and traps micro-emboli'],
+    struct: ['Superior & Inferior Lobes', 'Cardiac Notch & Lingula'],
+    clin: 'Spontaneous pneumothorax or lower-lobe pneumonia.',
+    facts: ['You take ~20,000 breaths every day.'] },
+  { id: 'trachea', name: 'Trachea', latin: 'Trachea', sys: ['respiratory'], region: 'Head & Neck', color: 0xcbd5e1, focus: [0, 0.86, 0.03], dist: 0.95,
+    desc: 'Cartilage-ringed windpipe conducting air from larynx to bronchi.',
+    loc: 'Anterior midline neck and superior mediastinum.',
+    fn: ['Maintains open airway', 'Mucociliary escalator sweeps debris upward'],
+    struct: ['16–20 C-shaped Hyaline Rings', 'Carina'],
+    clin: 'Emergency tracheostomy bypasses upper airway obstruction.',
+    facts: ['Open posterior rings let the esophagus expand when swallowing.'] },
+  { id: 'bronchi', name: 'Bronchi', latin: 'Bronchi Principales', sys: ['respiratory'], region: 'Thorax', color: 0xc2ccd6, focus: [0, 0.68, 0.02], dist: 1.0,
+    desc: 'Dichotomous airway branches entering each lung hilum.',
+    loc: 'Bifurcates at T4–T5 into left and right lungs.',
+    fn: ['Distributes air across bronchopulmonary segments', 'Modulates airflow resistance'],
+    struct: ['Right & Left Main Bronchi', 'Lobar Bronchi'],
+    clin: 'Bronchospasm narrows bronchi during asthma attacks.',
+    facts: ['Airways branch ~23 generations to reach alveoli.'] },
+  { id: 'thyroid_gland', name: 'Thyroid Gland', latin: 'Glandula Thyroidea', sys: ['endocrine'], region: 'Head & Neck', color: 0xd6577a, focus: [0, 0.94, 0.06], dist: 0.75,
+    desc: 'Butterfly-shaped endocrine gland wrapping the upper trachea.',
+    loc: 'Anterior lower neck below the larynx.',
+    fn: ['Secretes T3/T4 to set basal metabolic rate', 'Secretes calcitonin'],
+    struct: ['Left & Right Lobes', 'Thyroid Isthmus'],
+    clin: 'Iodine deficiency or autoimmunity causes goiter, hypothyroidism, or Graves’ disease.',
+    facts: ['Only tissue in the body that concentrates dietary iodine.'] },
+  { id: 'liver', name: 'Liver', latin: 'Hepar', sys: ['digestive', 'endocrine'], region: 'Abdomen', color: 0x8f2426, focus: [-0.12, 0.28, 0.07], dist: 1.05,
+    desc: 'Largest internal solid gland performing >500 biochemical, bile, and detoxification functions.',
+    loc: 'Right upper abdomen beneath the diaphragm and right lower ribs.',
+    fn: ['Produces bile salts for fat digestion', 'Regulates blood glucose', 'Synthesizes clotting factors & albumin'],
+    struct: ['Right & Left Lobes', 'Falciform Ligament', 'Portal Triads'],
+    clin: 'Steatosis, hepatitis, and cirrhosis elevate AST/ALT and portal pressure.',
+    facts: ['Only visceral organ capable of full regeneration from ~25% tissue.'] },
+  { id: 'gallbladder', name: 'Gallbladder', latin: 'Vesica Biliaris', sys: ['digestive'], region: 'Abdomen', color: 0x29ad5c, focus: [-0.14, 0.17, 0.10], dist: 0.8,
+    desc: 'Pear-shaped sac beneath the liver that concentrates and releases bile.',
+    loc: 'Visceral surface of the right hepatic lobe.',
+    fn: ['Concentrates bile 5–10x', 'Contracts on CCK signal after fatty meals'],
+    struct: ['Fundus, Body, Neck', 'Cystic Duct'],
+    clin: 'Gallstones (cholelithiasis) cause biliary colic and positive Murphy’s sign.',
+    facts: ['Stores ~30–50 mL of concentrated bile.'] },
+  { id: 'stomach', name: 'Stomach', latin: 'Gaster', sys: ['digestive'], region: 'Abdomen', color: 0xdb7a75, focus: [0.14, 0.24, 0.07], dist: 0.95,
+    desc: 'J-shaped muscular reservoir churning food with gastric acid and pepsin.',
+    loc: 'Left upper abdominal quadrant.',
+    fn: ['Secretes HCl (pH ~1.5) and pepsinogen', 'Releases intrinsic factor for Vitamin B12'],
+    struct: ['Fundus, Body, Pyloric Antrum', 'Rugae'],
+    clin: 'H. pylori or NSAIDs cause peptic ulcers.',
+    facts: ['Expands from ~50 mL empty to 1.5–2 L after a meal.'] },
+  { id: 'pancreas', name: 'Pancreas', latin: 'Pancreas', sys: ['digestive', 'endocrine'], region: 'Abdomen', color: 0xebc26b, focus: [0.03, 0.14, 0.01], dist: 0.9,
+    desc: 'Dual exocrine enzyme gland and endocrine insulin/glucagon regulator.',
+    loc: 'Retroperitoneal behind the stomach at L1–L2.',
+    fn: ['Secretes amylase, lipase, trypsinogen & bicarbonate', 'Beta cells secrete insulin'],
+    struct: ['Head, Body, Tail', 'Islets of Langerhans'],
+    clin: 'Beta-cell loss causes Type 1 diabetes; gallstones can trigger acute pancreatitis.',
+    facts: ['Produces ~1.5 liters of digestive juice daily.'] },
+  { id: 'small_intestine', name: 'Small Intestine', latin: 'Intestinum Tenue', sys: ['digestive'], region: 'Abdomen', color: 0xe08c94, focus: [0, -0.06, 0.07], dist: 1.1,
+    desc: 'Coiled ~6-meter absorptive tube lined with millions of microscopic villi.',
+    loc: 'Central abdomen framed by the large intestine.',
+    fn: ['Completes enzymatic digestion', 'Absorbs ~90% of nutrients and vitamins'],
+    struct: ['Duodenum', 'Jejunum', 'Ileum'],
+    clin: 'Celiac disease flattens villi; Crohn’s frequently affects terminal ileum.',
+    facts: ['Microvilli expand absorptive surface to >30–200 m².'] },
+  { id: 'large_intestine', name: 'Large Intestine', latin: 'Intestinum Crassum', sys: ['digestive'], region: 'Abdomen', color: 0xcc737a, focus: [0, -0.04, 0.06], dist: 1.2,
+    desc: 'Haustrated colon frame absorbing water, electrolytes, and microbial Vitamin K.',
+    loc: 'Frames the abdomen from right iliac cecum to pelvic rectum.',
+    fn: ['Reabsorbs ~1.5 L/day water', 'Houses gut microbiome', 'Forms stool'],
+    struct: ['Cecum & Appendix', 'Ascending, Transverse, Descending & Sigmoid Colon'],
+    clin: 'Appendicitis and colorectal polyp screening.',
+    facts: ['Hosts ~38 trillion mutualistic bacteria.'] },
+  { id: 'spleen', name: 'Spleen', latin: 'Splen', sys: ['cardiovascular'], region: 'Abdomen', color: 0x8c2e5c, focus: [0.24, 0.25, -0.04], dist: 0.9,
+    desc: 'Largest lymphoid organ filtering aged red blood cells and blood-borne bacteria.',
+    loc: 'Left upper quadrant beneath ribs 9–11.',
+    fn: ['Recycles iron from old RBCs', 'Mounts immune defense', 'Stores platelets'],
+    struct: ['Red Pulp', 'White Pulp', 'Splenic Hilum'],
+    clin: 'Left lower rib trauma risks splenic rupture.',
+    facts: ['Stores ~30% of total body platelets.'] },
+  { id: 'right_kidney', name: 'Right Kidney', latin: 'Ren Dexter', sys: ['urinary', 'endocrine'], region: 'Abdomen', color: 0xad3d33, focus: [-0.14, 0.08, -0.08], dist: 0.9,
+    desc: 'Retroperitoneal filtration organ (~1M nephrons) sitting slightly lower beneath the liver.',
+    loc: 'Right posterior abdominal wall at T12–L3.',
+    fn: ['Filters ~180 L plasma/day', 'Balances electrolytes & pH', 'Secretes renin & EPO'],
+    struct: ['Renal Cortex & Medulla', 'Nephrons', 'Ureter'],
+    clin: 'Kidney stones cause acute flank-to-groin pain.',
+    facts: ['Both kidneys receive ~20–25% of cardiac output.'] },
+  { id: 'left_kidney', name: 'Left Kidney', latin: 'Ren Sinister', sys: ['urinary', 'endocrine'], region: 'Abdomen', color: 0xb34238, focus: [0.14, 0.11, -0.08], dist: 0.9,
+    desc: 'Retroperitoneal filtration organ positioned slightly higher than the right kidney.',
+    loc: 'Left posterior abdominal wall at T11–L3.',
+    fn: ['Excretes urea/creatinine', 'Regulates blood pressure & erythropoiesis'],
+    struct: ['Renal Capsule', 'Medullary Pyramids', 'Longer Left Renal Vein'],
+    clin: 'Preferred donor kidney due to longer renal vein.',
+    facts: ['Contains ~80 km of microscopic nephron tubules across both kidneys.'] },
+  { id: 'urinary_bladder', name: 'Urinary Bladder', latin: 'Vesica Urinaria', sys: ['urinary'], region: 'Pelvis', color: 0xe09957, focus: [0, -0.34, 0.07], dist: 0.9,
+    desc: 'Stretchable detrusor muscular reservoir lined by transitional urothelium.',
+    loc: 'Anterior true pelvis behind pubic symphysis.',
+    fn: ['Stores urine (~400–500 mL)', 'Contracts during micturition'],
+    struct: ['Detrusor Muscle', 'Trigone', 'Urethral Sphincters'],
+    clin: 'Cystitis (UTI) and outlet obstruction.',
+    facts: ['Umbrella urothelial cells unfold like pleats as volume rises.'] },
+  { id: 'skull', name: 'Cranium & Mandible', latin: 'Cranium', sys: ['skeletal', 'nervous'], region: 'Head & Neck', color: 0xe6dec7, focus: [0, 1.38, 0.02], dist: 1.0,
+    desc: '22-bone protective cranial vault and movable mandible jaw.',
+    loc: 'Superior apex of the axial skeleton.',
+    fn: ['Shields brain and sensory capsules', 'Enables chewing and speech'],
+    struct: ['Frontal, Parietal, Occipital Bones', 'Mandible'],
+    clin: 'Pterion fractures risk epidural hematoma.',
+    facts: ['Mandible is the only freely movable skull bone.'] },
+  { id: 'clavicle_scapula', name: 'Clavicles & Scapulae', latin: 'Cingulum Pectorale', sys: ['skeletal'], region: 'Thorax', color: 0xe8e0cc, focus: [0, 0.88, 0.02], dist: 1.25,
+    desc: 'S-shaped collarbones and shoulder blades suspending the upper limbs.',
+    loc: 'Superior anterior/posterior thorax.',
+    fn: ['Positions shoulders for full arm range', 'Shields subclavian vessels'],
+    struct: ['Clavicles', 'Scapular Spine & Acromion', 'Glenoid Cavity'],
+    clin: 'Clavicle is the most commonly fractured bone.',
+    facts: ['Sternoclavicular joint is the sole bony link from arm to trunk.'] },
+  { id: 'ribcage', name: 'Thoracic Ribcage & Sternum', latin: 'Cavea Thoracis', sys: ['skeletal', 'respiratory'], region: 'Thorax', color: 0xe3dbc4, focus: [0, 0.58, 0.02], dist: 1.5,
+    desc: '12 pairs of curved ribs, costal arches, and sternum protecting heart and lungs.',
+    loc: 'Thoracic trunk.',
+    fn: ['Protects heart, lungs, and liver', 'Expands chest during inhalation'],
+    struct: ['Sternum (Manubrium, Body, Xiphoid)', 'True, False & Floating Ribs'],
+    clin: 'Multiple rib fractures risk flail chest.',
+    facts: ['Sternal angle (T4–T5) marks the tracheal carina.'] },
+  { id: 'spine', name: 'Vertebral Column', latin: 'Columna Vertebralis', sys: ['skeletal', 'nervous'], region: 'Thorax', color: 0xded6bf, focus: [0, 0.35, -0.10], dist: 1.85,
+    desc: 'S-curved axial pillar of 33 vertebrae shielding the spinal cord.',
+    loc: 'Posterior midline from skull base to pelvis.',
+    fn: ['Supports upright torso weight', 'Protects spinal cord & roots'],
+    struct: ['Cervical, Thoracic, Lumbar Vertebrae', 'Intervertebral Discs'],
+    clin: 'L4–L5 / L5–S1 disc herniation compresses sciatic roots.',
+    facts: ['Disc compression makes you ~1–2 cm taller in the morning.'] },
+  { id: 'upper_limb_bones', name: 'Upper Limb Bones', latin: 'Ossa Membri Superioris', sys: ['skeletal'], region: 'Upper Limbs', color: 0xe6dec9, focus: [0, 0.35, 0], dist: 2.15,
+    desc: 'Humerus, radius, ulna, carpals, metacarpals, and finger phalanges.',
+    loc: 'Bilateral upper extremities.',
+    fn: ['Mechanical levers for arm/hand manipulation'],
+    struct: ['Humerus', 'Radius & Ulna', '27 Hand Bones'],
+    clin: 'Distal radius (Colles’) fracture from fall on outstretched hand.',
+    facts: ['Radius pivots over ulna to turn the palm down.'] },
+  { id: 'pelvis', name: 'Pelvic Girdle', latin: 'Cingulum Pelvicum', sys: ['skeletal', 'urinary'], region: 'Pelvis', color: 0xe3dbc7, focus: [0, -0.34, 0], dist: 1.35,
+    desc: 'Basin ring formed by ilium, ischium, pubis, and sacrum.',
+    loc: 'Base of the trunk.',
+    fn: ['Transfers trunk weight to femurs', 'Cradles pelvic viscera'],
+    struct: ['Iliac Crests', 'Acetabulum', 'Pubic Symphysis'],
+    clin: 'Pelvic ring fractures require urgent stabilization.',
+    facts: ['Acetabulum is a deep ball-and-socket hip joint.'] },
+  { id: 'lower_limb_bones', name: 'Lower Limb Bones', latin: 'Ossa Membri Inferioris', sys: ['skeletal'], region: 'Lower Limbs', color: 0xe6dec9, focus: [0, -0.85, 0], dist: 2.15,
+    desc: 'Femur, patella, tibia, fibula, and foot arches.',
+    loc: 'Bilateral lower extremities.',
+    fn: ['Supports body weight and bipedal locomotion'],
+    struct: ['Femur', 'Patella', 'Tibia & Fibula'],
+    clin: 'Femoral neck fractures risk avascular necrosis.',
+    facts: ['Femur is the longest and strongest human bone.'] },
+  { id: 'musculature_torso', name: 'Thoracic & Core Musculature', latin: 'Musculi Thoracis', sys: ['muscular'], region: 'Thorax', color: 0xc2383d, focus: [0, 0.42, 0.05], dist: 1.9,
+    desc: 'Pectoralis major and rectus abdominis sheets stabilizing core and posture.',
+    loc: 'Anterior chest and abdominal wall.',
+    fn: ['Powers arm adduction and trunk flexion', 'Protects viscera'],
+    struct: ['Pectoralis Major', 'Rectus Abdominis'],
+    clin: 'Linea alba defects predispose to hernias.',
+    facts: ['Skeletal muscles generate ~85% of body heat during exercise.'] }
+];
+
+const QUIZ_BANK = [
+  { sys: 'nervous', diff: 'Beginner', q: 'Which brain region coordinates balance, posture, and smooth motor timing?', opts: ['Cerebellum', 'Corpus callosum', 'Hippocampus', 'Pituitary'], ans: 0, exp: 'The cerebellum compares motor intent with proprioceptive feedback.' },
+  { sys: 'nervous', diff: 'Beginner', q: 'Which brain region regulates automatic breathing rhythm and heart rate?', opts: ['Occipital lobe', 'Brainstem (medulla & pons)', 'Prefrontal cortex', 'Amygdala'], ans: 1, exp: 'The medulla and pons house vital autonomic cardiorespiratory centers.' },
+  { sys: 'cardiovascular', diff: 'Beginner', q: 'Which heart chamber houses the Sinoatrial (SA) natural pacemaker node?', opts: ['Right atrium', 'Left atrium', 'Right ventricle', 'Left ventricle'], ans: 0, exp: 'The SA node lies in the upper right atrium wall.' },
+  { sys: 'cardiovascular', diff: 'Beginner', q: 'Which chamber has the thickest myocardium to pump blood to the whole body?', opts: ['Right atrium', 'Right ventricle', 'Left atrium', 'Left ventricle'], ans: 3, exp: 'The left ventricle generates ~120 mmHg systemic pressure.' },
+  { sys: 'cardiovascular', diff: 'Intermediate', q: 'Which elastic artery recoil effect sustains blood flow during diastole?', opts: ['Bohr effect', 'Windkessel effect', 'Haldane shift', 'Frank-Starling'], ans: 1, exp: 'Aortic elastin stretches in systole and recoils in diastole.' },
+  { sys: 'respiratory', diff: 'Beginner', q: 'How many lobes does the right lung have compared with the left lung?', opts: ['Right: 2, Left: 3', 'Right: 3, Left: 2', 'Right: 3, Left: 3', 'Right: 4, Left: 2'], ans: 1, exp: 'Right lung has 3 lobes; left lung has 2 lobes plus the cardiac notch.' },
+  { sys: 'respiratory', diff: 'Beginner', q: 'Why are tracheal cartilage rings C-shaped rather than closed circles?', opts: ['Allow posterior esophagus expansion during swallowing', 'Increase airflow resistance', 'Anchor thyroid', 'Vibrate vocal cords'], ans: 0, exp: 'Flexible trachealis muscle posteriorly lets food pass down the esophagus.' },
+  { sys: 'digestive', diff: 'Beginner', q: 'Which organ synthesizes bile salts and detoxifies portal venous blood?', opts: ['Spleen', 'Pancreas', 'Liver', 'Stomach'], ans: 2, exp: 'Hepatocytes synthesize bile and process portal nutrients.' },
+  { sys: 'digestive', diff: 'Beginner', q: 'Where does ~90% of nutrient absorption take place?', opts: ['Stomach', 'Small intestine', 'Colon', 'Esophagus'], ans: 1, exp: 'Villi and microvilli give the small intestine vast absorptive surface area.' },
+  { sys: 'digestive', diff: 'Intermediate', q: 'Which hormone triggers gallbladder contraction after a fatty meal?', opts: ['Insulin', 'Cholecystokinin (CCK)', 'Renin', 'Calcitonin'], ans: 1, exp: 'Duodenal I-cells release CCK in response to luminal fats.' },
+  { sys: 'urinary', diff: 'Beginner', q: 'Why is the right kidney positioned slightly lower than the left kidney?', opts: ['Heart apex', 'Large right lobe of liver', 'Spleen', 'Sigmoid colon'], ans: 1, exp: 'The right hepatic lobe displaces the right kidney downward.' },
+  { sys: 'urinary', diff: 'Intermediate', q: 'What fraction of resting cardiac output do both kidneys receive?', opts: ['5%', '20–25%', '50%', '70%'], ans: 1, exp: 'Kidneys receive ~1.1 L/min (~20–25% cardiac output).' },
+  { sys: 'skeletal', diff: 'Beginner', q: 'How many pairs of ribs compose the human ribcage?', opts: ['10 pairs', '12 pairs', '14 pairs', '8 pairs'], ans: 1, exp: '7 true, 3 false, and 2 floating rib pairs.' },
+  { sys: 'endocrine', diff: 'Beginner', q: 'Which element is required by the thyroid gland to synthesize T3 and T4?', opts: ['Zinc', 'Iodine', 'Magnesium', 'Copper'], ans: 1, exp: 'Thyroid follicles trap iodide to iodinate thyroglobulin.' },
+  { sys: 'endocrine', diff: 'Intermediate', q: 'Which pancreatic islet cells secrete insulin when blood glucose rises?', opts: ['Alpha cells', 'Beta cells', 'Delta cells', 'Acinar cells'], ans: 1, exp: 'Beta cells release insulin to promote cellular glucose uptake.' }
+];
+
+const LESSONS = [
+  { id: 'neuro', title: 'Command Center: Brain & Nerves', sys: 'nervous', organ: 'cerebrum',
+    steps: [
+      { t: '1. Cerebrum', tip: 'Locate the twin folded hemispheres filling the cranial vault.', fn: 'Drives conscious thought, language, memory, and voluntary movement.', organ: 'cerebrum' },
+      { t: '2. Cerebellum', tip: 'Orbit to the rear (Back) view beneath the occipital lobe.', fn: 'Coordinates balance, posture, and smooth motor timing.', organ: 'cerebellum' },
+      { t: '3. Peripheral Nerve Plexuses', tip: 'Observe luminous yellow-green nerves branching down the arms and ribs.', fn: 'Carries fast motor and sensory signals between CNS and limbs.', organ: 'peripheral_nerves' }
+    ] },
+  { id: 'cardio', title: 'Dual Pump & Vascular Tree', sys: 'cardiovascular', organ: 'left_ventricle',
+    steps: [
+      { t: '1. Four-Chambered Heart', tip: 'Look behind the sternum slightly left of midline.', fn: 'Right chambers perfuse lungs; thick left ventricle perfuses the body.', organ: 'left_ventricle' },
+      { t: '2. Arterial & Venous Trees', tip: 'Notice crimson arteries and cobalt veins running parallel down the arms and neck.', fn: 'Arteries deliver O2 under pressure; veins return blood via valves.', organ: 'arterial_tree' }
+    ] },
+  { id: 'digest', title: 'Thoracic-Abdominal Viscera', sys: 'digestive', organ: 'liver',
+    steps: [
+      { t: '1. Liver & Gallbladder', tip: 'Inspect the glossy maroon liver below the right ribcage.', fn: 'Produces bile, regulates glucose, and detoxifies blood.', organ: 'liver' },
+      { t: '2. Stomach, Pancreas & Intestines', tip: 'Toggle the Ribcage off in the tree to see the full GI pipeline.', fn: 'Breaks down food enzymatically and absorbs nutrients.', organ: 'stomach' }
+    ] }
+];
+
+/* ===================== STATE & HASH ROUTING ===================== */
+const state = {
+  route: 'explorer',
+  selectedOrganId: 'left_ventricle',
+  activeSystem: 'all',
+  hiddenIds: new Set(['musculature_torso']),
+  isolatedId: null,
+  physiologyPlaying: true,
+  bpm: 72,
+  treeByRegion: false,
+  quizIdx: 0,
+  quizSel: null,
+  quizSubmitted: false,
+  quizScore: 0,
+  quizDone: false,
+  lessonIdx: 0,
+  lessonStep: 0,
+  customGlbUrl: null,
+  customGlbName: null
+};
+
+const NAV_ITEMS = [
+  { id: 'dashboard', label: 'Dashboard', group: 'Core' },
+  { id: 'explorer', label: 'Explore Human Body', group: '3D Studio' },
+  { id: 'systems', label: 'Organ Systems', group: '3D Studio' },
+  { id: 'organs', label: 'Individual Organs', group: '3D Studio' },
+  { id: 'sys_skeletal', label: 'Skeletal System', group: 'Systems', sys: 'skeletal' },
+  { id: 'sys_cardio', label: 'Cardiovascular System', group: 'Systems', sys: 'cardiovascular' },
+  { id: 'sys_nervous', label: 'Nervous System', group: 'Systems', sys: 'nervous' },
+  { id: 'sys_resp', label: 'Respiratory System', group: 'Systems', sys: 'respiratory' },
+  { id: 'sys_digest', label: 'Digestive System', group: 'Systems', sys: 'digestive' },
+  { id: 'learning', label: 'Learning Mode', group: 'Education' },
+  { id: 'quiz', label: 'Quizzes', group: 'Education' },
+  { id: 'about', label: 'About & GLB Loader', group: 'Platform' }
+];
+
+function renderNav() {
+  const el = document.getElementById('navList');
+  let html = '';
+  let lastGroup = '';
+  for (const item of NAV_ITEMS) {
+    if (item.group !== lastGroup) {
+      lastGroup = item.group;
+      html += `<div class="nav-group">${item.group}</div>`;
+    }
+    const active = state.route === item.id ? 'active' : '';
+    html += `<button class="nav-btn ${active}" data-route="${item.id}">${item.label}</button>`;
+  }
+  el.innerHTML = html;
+  el.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.getElementById('sidebar').classList.remove('open');
+      navigate(btn.dataset.route);
+    };
+  });
+}
+
+window.navigate = function(routeId, preserveSystem = false) {
+  state.route = routeId;
+  const navDef = NAV_ITEMS.find(n => n.id === routeId);
+  if (navDef && navDef.sys) {
+    state.activeSystem = navDef.sys;
+  } else if (routeId === 'explorer' && !preserveSystem) {
+    state.activeSystem = 'all';
+  }
+  const targetHash = '#/' + routeId;
+  if (window.location.hash !== targetHash) {
+    history.pushState(null, '', targetHash);
+  }
+  renderNav();
+  renderCurrentView();
+};
+
+function syncFromHash() {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  const valid = NAV_ITEMS.some(n => n.id === raw);
+  state.route = valid ? raw : 'explorer';
+  const navDef = NAV_ITEMS.find(n => n.id === state.route);
+  if (navDef && navDef.sys) {
+    state.activeSystem = navDef.sys;
+  } else if (state.route === 'explorer') {
+    state.activeSystem = 'all';
+  }
+  renderNav();
+  renderCurrentView();
+}
+window.addEventListener('hashchange', syncFromHash);
+window.addEventListener('popstate', syncFromHash);
+
+/* ===================== SEARCH ===================== */
+const searchInput = document.getElementById('globalSearch');
+const searchDropdown = document.getElementById('searchDropdown');
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.trim().toLowerCase();
+  if (!q) { searchDropdown.classList.remove('open'); return; }
+  const hits = ORGANS.filter(o =>
+    o.name.toLowerCase().includes(q) ||
+    o.latin.toLowerCase().includes(q) ||
+    o.struct.some(s => s.toLowerCase().includes(q)) ||
+    o.sys.some(s => s.includes(q))
+  ).slice(0, 8);
+  if (!hits.length) {
+    searchDropdown.innerHTML = `<div class="search-hit"><span class="muted">No matches found</span></div>`;
+  } else {
+    searchDropdown.innerHTML = hits.map(o =>
+      `<div class="search-hit" data-id="${o.id}">
+        <div><strong>${o.name}</strong><div class="muted" style="font-size:11px">${o.latin}</div></div>
+        <span class="tag-pill">${o.region}</span>
+      </div>`
+    ).join('');
+    searchDropdown.querySelectorAll('.search-hit[data-id]').forEach(row => {
+      row.onclick = () => {
+        searchDropdown.classList.remove('open');
+        searchInput.value = '';
+        focusOrganIn3D(row.dataset.id);
+      };
+    });
+  }
+  searchDropdown.classList.add('open');
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-box')) searchDropdown.classList.remove('open');
+});
+document.getElementById('menuToggle').onclick = () => {
+  document.getElementById('sidebar').classList.toggle('open');
+};
+
+/* ===================== THREE.JS 3D HUMAN ENGINE ===================== */
+let threeCtx = null;
+
+function disposeThree() {
+  if (threeCtx) {
+    cancelAnimationFrame(threeCtx.raf);
+    threeCtx.renderer.dispose();
+    threeCtx = null;
+  }
+}
+
+function focusOrganIn3D(organId) {
+  state.selectedOrganId = organId;
+  state.hiddenIds.delete(organId);
+  state.customGlbUrl = null;
+  if (state.route !== 'explorer' && !state.route.startsWith('sys_')) {
+    navigate('explorer');
+  } else {
+    updateInfoPane();
+    updateTreePane();
+    applySceneVisibility();
+  }
+  const o = ORGANS.find(x => x.id === organId);
+  if (o && threeCtx) {
+    threeCtx.targetFocus.set(...o.focus);
+    const dir = threeCtx.camera.position.clone().sub(threeCtx.controls.target);
+    if (dir.lengthSq() < 0.0001) dir.set(0.35, 0.12, 0.92);
+    dir.normalize();
+    threeCtx.targetCamPos.copy(threeCtx.targetFocus).addScaledVector(dir, o.dist);
+    threeCtx.isTransitioning = true;
+  }
+}
+
+function makeTube(pts, rTop, rBot, mat, segs = 10) {
+  const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)));
+  const geo = new THREE.TubeGeometry(curve, Math.max(12, pts.length * 5), (rTop + rBot) * 0.5, segs, false);
+  return new THREE.Mesh(geo, mat);
+}
+
+function makeEllipsoid(pos, scale, mat, segs = 22) {
+  const geo = new THREE.SphereGeometry(1, segs, segs);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(...pos);
+  mesh.scale.set(...scale);
+  return mesh;
+}
+
+function buildOrgan3DGroup(organ) {
+  const g = new THREE.Group();
+  g.userData.organId = organ.id;
+  const isBone = organ.sys.includes('skeletal') && organ.id !== 'spine' ? true : organ.id === 'spine';
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: organ.color,
+    roughness: isBone ? 0.55 : (organ.id === 'liver' ? 0.18 : 0.34),
+    metalness: 0.04,
+    clearcoat: isBone ? 0.05 : 0.65,
+    clearcoatRoughness: 0.25,
+    transparent: true,
+    opacity: 1
+  });
+  g.userData.mat = mat;
+
+  switch (organ.id) {
+    case 'cerebrum':
+      g.add(makeEllipsoid([-0.062, 1.44, 0.01], [0.066, 0.09, 0.12], mat));
+      g.add(makeEllipsoid([0.062, 1.44, 0.01], [0.066, 0.09, 0.12], mat));
+      break;
+    case 'cerebellum':
+      g.add(makeEllipsoid([-0.045, 1.32, -0.095], [0.046, 0.034, 0.042], mat));
+      g.add(makeEllipsoid([0.045, 1.32, -0.095], [0.046, 0.034, 0.042], mat));
+      break;
+    case 'brainstem':
+      g.add(makeTube([[0, 1.37, -0.01], [0, 1.31, -0.03], [0, 1.17, -0.055]], 0.024, 0.018, mat));
+      break;
+    case 'right_atrium':
+      g.add(makeEllipsoid([-0.072, 0.625, 0.075], [0.044, 0.052, 0.046], mat));
+      break;
+    case 'left_atrium':
+      g.add(makeEllipsoid([0.052, 0.625, 0.032], [0.045, 0.046, 0.044], mat));
+      break;
+    case 'right_ventricle':
+      g.add(makeEllipsoid([-0.034, 0.515, 0.098], [0.052, 0.076, 0.05], mat));
+      break;
+    case 'left_ventricle':
+      g.add(makeEllipsoid([0.052, 0.495, 0.082], [0.058, 0.09, 0.058], mat));
+      break;
+    case 'aorta':
+      g.add(makeTube([[0.015, 0.59, 0.08], [0, 0.745, 0.045], [0.03, 0.66, -0.045], [0.01, 0.25, -0.055], [0, -0.22, -0.04]], 0.022, 0.016, mat));
+      break;
+    case 'arterial_tree':
+      for (const s of [-1, 1]) {
+        g.add(makeTube([[s*0.02, 0.75, 0.025], [s*0.055, 1.05, 0.025], [s*0.075, 1.32, 0.02]], 0.008, 0.005, mat, 7));
+        g.add(makeTube([[s*0.025, 0.76, 0.025], [s*0.16, 0.86, 0.02], [s*0.35, 0.73, 0], [s*0.43, 0.38, 0.02], [s*0.52, 0.02, 0.06], [s*0.54, -0.14, 0.075]], 0.008, 0.004, mat, 7));
+        g.add(makeTube([[s*0.43, 0.38, 0.02], [s*0.48, 0.01, 0.04], [s*0.51, -0.15, 0.06]], 0.005, 0.003, mat, 6));
+        g.add(makeTube([[0, -0.22, -0.04], [s*0.09, -0.32, 0.01], [s*0.155, -0.72, 0.01], [s*0.165, -1.35, 0.02]], 0.009, 0.005, mat, 7));
+      }
+      break;
+    case 'venous_tree':
+      g.add(makeTube([[-0.058, 0.80, 0.045], [-0.066, 0.66, 0.06]], 0.016, 0.016, mat, 8));
+      g.add(makeTube([[-0.045, 0.46, 0.02], [-0.032, 0.02, -0.035], [-0.028, -0.22, -0.03]], 0.014, 0.014, mat, 8));
+      for (const s of [-1, 1]) {
+        g.add(makeTube([[-0.058, 0.78, 0.045], [s*0.065, 0.92, 0.038], [s*0.085, 1.32, 0.015]], 0.008, 0.005, mat, 7));
+        g.add(makeTube([[s*0.062, 0.84, 0.038], [s*0.18, 0.87, 0.025], [s*0.37, 0.71, 0.015], [s*0.46, 0.37, 0.032], [s*0.53, -0.08, 0.065]], 0.008, 0.004, mat, 7));
+        g.add(makeTube([[-0.028, -0.22, -0.03], [s*0.08, -0.33, 0.02], [s*0.135, -0.75, 0.028], [s*0.15, -1.28, 0.018]], 0.009, 0.005, mat, 7));
+      }
+      break;
+    case 'peripheral_nerves':
+      g.add(makeTube([[0, 1.18, -0.058], [0, 0.65, -0.095], [0, -0.12, -0.082]], 0.01, 0.009, mat, 7));
+      for (const s of [-1, 1]) {
+        g.add(makeTube([[s*0.02, 0.98, -0.06], [s*0.16, 0.88, -0.02], [s*0.28, 0.83, 0], [s*0.41, 0.50, 0.015], [s*0.52, -0.12, 0.068]], 0.005, 0.003, mat, 6));
+        g.add(makeTube([[s*0.28, 0.83, 0], [s*0.45, 0.44, -0.015], [s*0.54, -0.10, 0.045]], 0.004, 0.0025, mat, 6));
+        for (let r = 0; r < 6; r++) {
+          const y = 0.82 - r * 0.065;
+          const w = 0.14 + 0.12 * Math.sin((r / 5) * 2.5 + 0.3);
+          g.add(makeTube([[s*0.02, y+0.02, -0.085], [s*w, y-0.01, 0.04], [s*w*0.55, y-0.03, 0.14]], 0.0028, 0.0022, mat, 5));
+        }
+        g.add(makeTube([[s*0.03, -0.18, -0.06], [s*0.17, -0.58, -0.035], [s*0.175, -1.26, -0.015]], 0.006, 0.004, mat, 6));
+      }
+      break;
+    case 'lymphatic_system':
+      g.add(makeTube([[0.01, 0.14, -0.02], [0.02, 0.65, 0], [0.06, 0.85, 0.025]], 0.0045, 0.004, mat, 6));
+      for (const s of [-1, 1]) {
+        g.add(makeTube([[s*0.075, 1.12, 0.035], [s*0.08, 0.94, 0.04], [s*0.26, 0.79, 0.02]], 0.004, 0.0035, mat, 6));
+        g.add(makeEllipsoid([s*0.075, 1.04, 0.042], [0.013, 0.016, 0.012], mat, 10));
+        g.add(makeEllipsoid([s*0.26, 0.79, 0.022], [0.015, 0.015, 0.013], mat, 10));
+      }
+      break;
+    case 'right_lung':
+      g.add(makeEllipsoid([-0.172, 0.625, 0.012], [0.105, 0.21, 0.115], mat));
+      break;
+    case 'left_lung':
+      g.add(makeEllipsoid([0.178, 0.62, 0.01], [0.098, 0.215, 0.112], mat));
+      break;
+    case 'trachea':
+      g.add(makeTube([[0, 1.01, 0.038], [0, 0.74, 0.028]], 0.021, 0.021, mat, 12));
+      break;
+    case 'bronchi':
+      g.add(makeTube([[0, 0.745, 0.028], [-0.155, 0.61, 0.015]], 0.017, 0.011, mat));
+      g.add(makeTube([[0, 0.745, 0.028], [0.175, 0.625, 0.014]], 0.017, 0.011, mat));
+      break;
+    case 'thyroid_gland':
+      g.add(makeEllipsoid([-0.036, 0.945, 0.056], [0.022, 0.04, 0.02], mat, 14));
+      g.add(makeEllipsoid([0.036, 0.945, 0.056], [0.022, 0.04, 0.02], mat, 14));
+      break;
+    case 'liver':
+      g.add(makeEllipsoid([-0.115, 0.285, 0.058], [0.14, 0.092, 0.096], mat));
+      g.add(makeEllipsoid([0.035, 0.305, 0.066], [0.075, 0.046, 0.056], mat));
+      break;
+    case 'gallbladder':
+      g.add(makeEllipsoid([-0.135, 0.18, 0.105], [0.022, 0.034, 0.022], mat, 14));
+      break;
+    case 'stomach':
+      g.add(makeTube([[0.055, 0.355, 0.035], [0.16, 0.25, 0.075], [0.08, 0.165, 0.075], [-0.015, 0.195, 0.055]], 0.058, 0.03, mat, 14));
+      break;
+    case 'pancreas':
+      g.add(makeTube([[-0.035, 0.115, 0.012], [0.075, 0.16, 0.008], [0.22, 0.205, -0.028]], 0.028, 0.015, mat, 10));
+      break;
+    case 'small_intestine': {
+      const pts = [];
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        const a = t * 5 * Math.PI;
+        pts.push([0.11 * Math.sin(a), 0.06 - t * 0.26, 0.068 + 0.025 * Math.cos(a)]);
+      }
+      g.add(makeTube(pts, 0.022, 0.022, mat, 8));
+      break;
+    }
+    case 'large_intestine':
+      g.add(makeTube([
+        [-0.175, -0.2, 0.055], [-0.185, 0.08, 0.058], [-0.05, 0.12, 0.095],
+        [0.155, 0.14, 0.075], [0.185, -0.1, 0.05], [0.08, -0.28, 0.01], [0, -0.4, -0.05]
+      ], 0.034, 0.028, mat, 10));
+      break;
+    case 'spleen':
+      g.add(makeEllipsoid([0.245, 0.255, -0.035], [0.042, 0.068, 0.055], mat));
+      break;
+    case 'right_kidney':
+      g.add(makeEllipsoid([-0.135, 0.085, -0.078], [0.042, 0.068, 0.034], mat));
+      break;
+    case 'left_kidney':
+      g.add(makeEllipsoid([0.135, 0.115, -0.078], [0.042, 0.068, 0.034], mat));
+      break;
+    case 'urinary_bladder':
+      g.add(makeEllipsoid([0, -0.345, 0.068], [0.056, 0.05, 0.052], mat));
+      break;
+    case 'skull':
+      g.add(makeEllipsoid([0, 1.43, 0], [0.138, 0.142, 0.162], mat));
+      g.add(makeEllipsoid([0, 1.32, 0.075], [0.098, 0.062, 0.075], mat));
+      g.add(makeTube([[-0.088, 1.31, 0.03], [0, 1.205, 0.115], [0.088, 1.31, 0.03]], 0.02, 0.02, mat, 8));
+      break;
+    case 'clavicle_scapula':
+      for (const s of [-1, 1]) {
+        g.add(makeTube([[s*0.025, 0.875, 0.132], [s*0.14, 0.898, 0.12], [s*0.315, 0.89, 0.015]], 0.015, 0.015, mat, 8));
+        g.add(makeEllipsoid([s*0.21, 0.72, -0.13], [0.085, 0.125, 0.02], mat, 12));
+        g.add(makeEllipsoid([s*0.32, 0.84, 0], [0.028, 0.035, 0.028], mat, 10));
+      }
+      break;
+    case 'ribcage':
+      g.add(makeEllipsoid([0, 0.835, 0.145], [0.044, 0.048, 0.015], mat, 10));
+      g.add(makeTube([[0, 0.80, 0.155], [0, 0.65, 0.168], [0, 0.45, 0.145]], 0.024, 0.018, mat, 8));
+      for (let r = 0; r < 11; r++) {
+        const t = r / 10;
+        const yB = 0.89 - t * 0.49;
+        const yF = 0.84 - t * 0.50;
+        const w = 0.15 + 0.14 * Math.sin(t * 2.6 + 0.25);
+        const d = 0.115 + 0.05 * Math.sin(t * 2.8);
+        const endA = r >= 9 ? 1.85 : (r >= 7 ? 2.65 : 3.02);
+        for (const s of [-1, 1]) {
+          const pts = [];
+          for (let i = 0; i <= 8; i++) {
+            const u = i / 8;
+            const a = u * endA;
+            pts.push([s * w * Math.sin(a), yB * (1 - u) + yF * u - 0.03 * Math.sin(a), -0.105 + d * (1 - Math.cos(a))]);
+          }
+          g.add(makeTube(pts, 0.011, 0.011, mat, 6));
+        }
+      }
+      break;
+    case 'spine':
+      g.add(makeTube([[0, 1.16, -0.095], [0, 0.65, -0.135], [0, 0.15, -0.095], [0, -0.32, -0.09]], 0.03, 0.038, mat, 10));
+      break;
+    case 'upper_limb_bones':
+      for (const s of [-1, 1]) {
+        g.add(makeEllipsoid([s*0.345, 0.835, 0], [0.038, 0.038, 0.038], mat, 12));
+        g.add(makeTube([[s*0.355, 0.81, 0], [s*0.405, 0.62, 0], [s*0.445, 0.41, 0.01]], 0.022, 0.022, mat, 8));
+        g.add(makeTube([[s*0.46, 0.39, 0.015], [s*0.495, 0.2, 0.035], [s*0.535, 0, 0.06]], 0.013, 0.014, mat, 7));
+        g.add(makeTube([[s*0.432, 0.40, 0], [s*0.462, 0.2, 0.015], [s*0.502, 0, 0.045]], 0.013, 0.011, mat, 7));
+        for (let d = -2; d <= 2; d++) {
+          g.add(makeTube([[s*(0.52+d*0.008), -0.04, 0.055], [s*(0.54+d*0.013), -0.20, 0.078]], 0.005, 0.004, mat, 5));
+        }
+      }
+      break;
+    case 'pelvis':
+      for (const s of [-1, 1]) g.add(makeEllipsoid([s*0.175, -0.27, -0.02], [0.085, 0.105, 0.095], mat, 12));
+      g.add(makeTube([[-0.16, -0.34, 0.02], [0, -0.41, 0.12], [0.16, -0.34, 0.02]], 0.028, 0.028, mat, 8));
+      break;
+    case 'lower_limb_bones':
+      for (const s of [-1, 1]) {
+        g.add(makeEllipsoid([s*0.155, -0.38, 0.01], [0.036, 0.036, 0.036], mat, 10));
+        g.add(makeTube([[s*0.155, -0.38, 0.01], [s*0.205, -0.42, 0.005], [s*0.172, -0.90, 0.01]], 0.026, 0.028, mat, 8));
+        g.add(makeEllipsoid([s*0.172, -0.91, 0.052], [0.024, 0.024, 0.014], mat, 10));
+        g.add(makeTube([[s*0.165, -0.94, 0.012], [s*0.162, -1.42, 0.008]], 0.025, 0.022, mat, 8));
+        g.add(makeTube([[s*0.198, -0.96, -0.005], [s*0.192, -1.42, -0.005]], 0.011, 0.01, mat, 7));
+        g.add(makeTube([[s*0.172, -1.45, -0.02], [s*0.172, -1.49, 0.13]], 0.028, 0.024, mat, 8));
+      }
+      break;
+    case 'musculature_torso':
+      for (const s of [-1, 1]) {
+        g.add(makeEllipsoid([s*0.135, 0.72, 0.148], [0.115, 0.095, 0.038], mat, 12));
+        g.add(makeEllipsoid([s*0.052, 0.20, 0.148], [0.046, 0.26, 0.025], mat, 12));
+      }
+      break;
+  }
+  return g;
+}
+
+function initThreeViewport() {
+  const wrap = document.getElementById('threeCanvasWrap');
+  if (!wrap) return;
+  disposeThree();
+
+  const w = wrap.clientWidth || 640;
+  const h = wrap.clientHeight || 480;
+  const scene = new THREE.Scene();
+
+  const camera = new THREE.PerspectiveCamera(38, w / h, 0.08, 40);
+  camera.position.set(0.8, 0.68, 1.92);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  wrap.innerHTML = '';
+  wrap.appendChild(renderer.domElement);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.target.set(0, 0.48, 0);
+
+  // Studio 3-point lighting
+  scene.add(new THREE.AmbientLight(0xffffff, 0.42));
+  const key = new THREE.DirectionalLight(0xfff8f0, 1.6);
+  key.position.set(2.5, 3.5, 3.5);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0x60a5fa, 0.65);
+  fill.position.set(-3, 1, 1.5);
+  scene.add(fill);
+  const rim = new THREE.DirectionalLight(0x38bdf8, 0.55);
+  rim.position.set(0, -1, -3);
+  scene.add(rim);
+
+  const organGroups = {};
+  const rootGroup = new THREE.Group();
+  ORGANS.forEach(o => {
+    const grp = buildOrgan3DGroup(o);
+    organGroups[o.id] = grp;
+    rootGroup.add(grp);
+  });
+  scene.add(rootGroup);
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let downPos = { x: 0, y: 0 };
+
+  renderer.domElement.addEventListener('pointerdown', e => {
+    downPos = { x: e.clientX, y: e.clientY };
+  });
+  renderer.domElement.addEventListener('pointerup', e => {
+    const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+    if (dist > 6) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const meshes = [];
+    Object.values(organGroups).forEach(g => { if (g.visible) meshes.push(...g.children); });
+    const hits = raycaster.intersectObjects(meshes, false);
+    if (hits.length) {
+      let obj = hits[0].object;
+      while (obj && !obj.userData.organId) obj = obj.parent;
+      if (obj && obj.userData.organId) {
+        state.selectedOrganId = obj.userData.organId;
+        updateInfoPane();
+        updateTreePane();
+        applySceneVisibility();
+      }
+    }
+  });
+
+  const ro = new ResizeObserver(() => {
+    const nw = wrap.clientWidth;
+    const nh = wrap.clientHeight;
+    if (nw > 0 && nh > 0) {
+      camera.aspect = nw / nh;
+      camera.updateProjectionMatrix();
+      renderer.setSize(nw, nh);
+    }
+  });
+  ro.observe(wrap);
+
+  const targetFocus = new THREE.Vector3(0, 0.48, 0);
+  const targetCamPos = camera.position.clone();
+  let simTime = 0;
+  let lastT = performance.now();
+
+  const customGlbGroup = new THREE.Group();
+  customGlbGroup.visible = false;
+  scene.add(customGlbGroup);
+
+  threeCtx = {
+    scene, camera, renderer, controls, organGroups, rootGroup, customGlbGroup,
+    targetFocus, targetCamPos, isTransitioning: false, raf: 0
+  };
+  controls.addEventListener('start', () => {
+    if (threeCtx) threeCtx.isTransitioning = false;
+  });
+
+  if (state.customGlbUrl) {
+    rootGroup.visible = false;
+    customGlbGroup.visible = true;
+    new GLTFLoader().load(state.customGlbUrl, (gltf) => {
+      if (!threeCtx) return;
+      customGlbGroup.clear();
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const scale = 2.0 / maxDim;
+      model.scale.setScalar(scale);
+      model.position.sub(center.multiplyScalar(scale));
+      model.position.y += 0.45;
+      customGlbGroup.add(model);
+      threeCtx.targetFocus.set(0, 0.45, 0);
+      threeCtx.targetCamPos.set(0.8, 0.68, 2.2);
+      threeCtx.isTransitioning = true;
+    });
+  }
+
+  applySceneVisibility();
+
+  function animate(now) {
+    threeCtx.raf = requestAnimationFrame(animate);
+    const dt = Math.min((now - lastT) / 1000, 0.05);
+    lastT = now;
+    if (state.physiologyPlaying) simTime += dt;
+
+    if (threeCtx.isTransitioning) {
+      const alpha = Math.min(1, dt * 6.5);
+      controls.target.lerp(threeCtx.targetFocus, alpha);
+      camera.position.lerp(threeCtx.targetCamPos, alpha);
+      if (controls.target.distanceTo(threeCtx.targetFocus) < 0.004 &&
+          camera.position.distanceTo(threeCtx.targetCamPos) < 0.006) {
+        controls.target.copy(threeCtx.targetFocus);
+        camera.position.copy(threeCtx.targetCamPos);
+        threeCtx.isTransitioning = false;
+      }
+    }
+
+    // Live heartbeat & breathing
+    const beat = Math.pow(Math.max(0, Math.sin(simTime * (state.bpm / 60) * Math.PI * 2)), 3);
+    const breath = Math.sin(simTime * 0.24 * Math.PI * 2);
+    for (const id of ['right_atrium', 'left_atrium', 'right_ventricle', 'left_ventricle']) {
+      const grp = organGroups[id];
+      if (grp) {
+        const s = state.physiologyPlaying ? 1 + 0.03 * beat : 1;
+        grp.scale.set(s, s, s);
+      }
+    }
+    for (const id of ['right_lung', 'left_lung']) {
+      const grp = organGroups[id];
+      if (grp) {
+        const s = state.physiologyPlaying ? 1 + 0.018 * breath : 1;
+        grp.scale.set(s, 1 + 0.008 * breath, s);
+      }
+    }
+    if (organGroups['arterial_tree']) {
+      organGroups['arterial_tree'].userData.mat.emissive.setRGB(state.physiologyPlaying ? 0.16 * beat : 0, 0, 0);
+    }
+    if (organGroups['peripheral_nerves']) {
+      const p = state.physiologyPlaying ? 0.12 * Math.max(0, Math.sin(simTime * 3.2)) : 0;
+      organGroups['peripheral_nerves'].userData.mat.emissive.setRGB(p * 0.6, p, p * 0.1);
+    }
+
+    // Highlight selected
+    ORGANS.forEach(o => {
+      const grp = organGroups[o.id];
+      if (!grp) return;
+      const mat = grp.userData.mat;
+      if (state.selectedOrganId === o.id) {
+        mat.emissive.setHex(0x004a55);
+      } else if (o.id !== 'arterial_tree' && o.id !== 'peripheral_nerves') {
+        mat.emissive.setHex(0x000000);
+      }
+    });
+
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate(performance.now());
+}
+
+function applySceneVisibility() {
+  if (!threeCtx) return;
+  if (state.customGlbUrl) {
+    threeCtx.rootGroup.visible = false;
+    threeCtx.customGlbGroup.visible = true;
+    return;
+  }
+  threeCtx.rootGroup.visible = true;
+  threeCtx.customGlbGroup.visible = false;
+  ORGANS.forEach(o => {
+    const grp = threeCtx.organGroups[o.id];
+    if (!grp) return;
+    if (state.isolatedId) {
+      grp.visible = state.isolatedId === o.id;
+      grp.userData.mat.opacity = 1;
+      return;
+    }
+    grp.visible = !state.hiddenIds.has(o.id);
+    const inSys = state.activeSystem === 'all' || o.sys.includes(state.activeSystem) || state.selectedOrganId === o.id;
+    grp.userData.mat.opacity = inSys ? 1 : 0.14;
+  });
+}
+
+window.setCameraPreset = function(preset) {
+  if (!threeCtx) return;
+  const t = new THREE.Vector3(0, 0.48, 0);
+  threeCtx.targetFocus.copy(t);
+  const d = 2.05;
+  if (preset === 'front') threeCtx.targetCamPos.set(0, 0.55, d);
+  if (preset === 'back') threeCtx.targetCamPos.set(0, 0.55, -d);
+  if (preset === 'left') threeCtx.targetCamPos.set(d, 0.55, 0);
+  if (preset === 'right') threeCtx.targetCamPos.set(-d, 0.55, 0);
+  if (preset === 'reset') threeCtx.targetCamPos.set(0.8, 0.68, 1.92);
+  threeCtx.isTransitioning = true;
+};
+
+/* ===================== VIEWS ===================== */
+function updateTreePane() {
+  const el = document.getElementById('treeScroll');
+  if (!el) return;
+  const groups = state.treeByRegion
+    ? ['Head & Neck', 'Thorax', 'Abdomen', 'Pelvis', 'Upper Limbs', 'Lower Limbs'].map(r => ({
+        title: r,
+        items: ORGANS.filter(o => o.region === r)
+      }))
+    : SYSTEMS.filter(s => s.id !== 'all').map(s => ({
+        title: s.name,
+        sysId: s.id,
+        items: ORGANS.filter(o => o.sys.includes(s.id))
+      }));
+
+  el.innerHTML = groups.filter(g => g.items.length).map(g => {
+    const allHidden = g.items.every(o => state.hiddenIds.has(o.id));
+    return `<div class="tree-group">
+      <div class="tree-group-hdr" onclick="toggleSysFilter('${g.sysId || 'all'}')">
+        <span>${g.title} (${g.items.length})</span>
+        <button class="eye-btn ${allHidden ? 'hidden' : ''}" onclick="event.stopPropagation(); toggleGroupEye('${g.items.map(i=>i.id).join(',')}')">${allHidden ? '✕' : '👁'}</button>
+      </div>
+      <div class="tree-items">
+        ${g.items.map(o => {
+          const hid = state.hiddenIds.has(o.id);
+          const act = state.selectedOrganId === o.id ? 'active' : '';
+          return `<div class="tree-item ${act}" onclick="window.pickOrganFromTree('${o.id}')">
+            <span>${o.name}</span>
+            <button class="eye-btn ${hid ? 'hidden' : ''}" onclick="event.stopPropagation(); toggleOrganEye('${o.id}')">${hid ? '✕' : '👁'}</button>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+window.pickOrganFromTree = (id) => focusOrganIn3D(id);
+window.toggleSysFilter = (sysId) => { state.activeSystem = sysId; applySceneVisibility(); renderSystemChips(); };
+window.toggleOrganEye = (id) => {
+  if (state.hiddenIds.has(id)) state.hiddenIds.delete(id); else state.hiddenIds.add(id);
+  updateTreePane(); applySceneVisibility();
+};
+window.toggleGroupEye = (csv) => {
+  const ids = csv.split(',');
+  const allHid = ids.every(id => state.hiddenIds.has(id));
+  ids.forEach(id => allHid ? state.hiddenIds.delete(id) : state.hiddenIds.add(id));
+  updateTreePane(); applySceneVisibility();
+};
+
+function renderSystemChips() {
+  const wrap = document.getElementById('hudSystemChips');
+  if (!wrap) return;
+  wrap.innerHTML = SYSTEMS.map(s =>
+    `<button class="chip ${state.activeSystem === s.id ? 'active' : ''}" onclick="toggleSysFilter('${s.id}')">${s.name.replace(' System','')}</button>`
+  ).join('');
+}
+
+function updateInfoPane() {
+  const el = document.getElementById('infoPane');
+  if (!el) return;
+  const o = ORGANS.find(x => x.id === state.selectedOrganId) || ORGANS[0];
+  el.innerHTML = `
+    <div>
+      <h2>${o.name}</h2>
+      <div style="color:var(--cyan);font-size:12px;margin-top:2px">${o.latin} • ${o.region}</div>
+      <div style="margin-top:8px">${o.sys.map(s => `<span class="tag-pill">${s.toUpperCase()}</span>`).join('')}</div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn-primary" style="flex:1" onclick="window.pickOrganFromTree('${o.id}')">Focus</button>
+      <button class="btn-outline" style="flex:1" onclick="state.isolatedId = state.isolatedId === '${o.id}' ? null : '${o.id}'; applySceneVisibility(); updateInfoPane();">${state.isolatedId === o.id ? 'Show All' : 'Isolate'}</button>
+    </div>
+    <div class="info-block"><h4>Anatomical Description</h4><p class="muted">${o.desc}</p></div>
+    <div class="info-block"><h4>Location</h4><p class="muted">${o.loc}</p></div>
+    <div class="info-block"><h4>Main Functions</h4>${o.fn.map(f => `<p class="muted">• ${f}</p>`).join('')}</div>
+    <div class="info-block"><h4>Important Structures</h4>${o.struct.map(s => `<span class="tag-pill">${s}</span>`).join('')}</div>
+    <div class="info-block" style="border-color:rgba(245,158,11,0.4)"><h4 style="color:var(--warn)">Clinical Relevance</h4><p class="muted">${o.clin}</p></div>
+    <div class="info-block"><h4>Key Facts</h4>${o.facts.map(f => `<p class="muted">★ ${f}</p>`).join('')}</div>
+  `;
+}
+
+function renderCurrentView() {
+  const container = document.getElementById('viewContainer');
+  const r = state.route;
+
+  if (r === 'explorer' || r.startsWith('sys_')) {
+    container.innerHTML = `
+      <div class="explorer-layout">
+        <div class="tree-pane">
+          <div style="padding:10px;border-bottom:1px solid var(--border-glass);display:flex;justify-content:space-between;align-items:center">
+            <strong style="font-size:12px;color:var(--cyan)">ANATOMY TREE</strong>
+            <button class="chip" onclick="state.hiddenIds.clear(); state.isolatedId=null; state.activeSystem='all'; updateTreePane(); applySceneVisibility(); renderSystemChips();">Show All</button>
+          </div>
+          <div style="display:flex;gap:6px;padding:8px 10px 0">
+            <button class="chip ${!state.treeByRegion ? 'active' : ''}" style="flex:1" onclick="state.treeByRegion=false; updateTreePane();">By System</button>
+            <button class="chip ${state.treeByRegion ? 'active' : ''}" style="flex:1" onclick="state.treeByRegion=true; updateTreePane();">By Region</button>
+          </div>
+          <div class="tree-scroll" id="treeScroll"></div>
+        </div>
+        <div class="viewport-pane">
+          <div class="hud-top">
+            <button class="chip active" id="bpmBtn" onclick="state.bpm = state.bpm===72?110:72; this.textContent='♥ '+state.bpm+' BPM'">♥ ${state.bpm} BPM</button>
+            <button class="chip" onclick="state.physiologyPlaying=!state.physiologyPlaying; this.textContent=state.physiologyPlaying?'Pause Sim':'Play Sim'">${state.physiologyPlaying ? 'Pause Sim' : 'Play Sim'}</button>
+            <div id="hudSystemChips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+          </div>
+          <div id="threeCanvasWrap"></div>
+          <div class="hud-bottom">
+            <button class="chip" onclick="setCameraPreset('front')">Front</button>
+            <button class="chip" onclick="setCameraPreset('back')">Back</button>
+            <button class="chip" onclick="setCameraPreset('left')">Left</button>
+            <button class="chip" onclick="setCameraPreset('right')">Right</button>
+            <button class="chip active" onclick="setCameraPreset('reset')">Reset</button>
+          </div>
+        </div>
+        <div class="info-pane" id="infoPane"></div>
+      </div>
+    `;
+    renderSystemChips();
+    updateTreePane();
+    updateInfoPane();
+    initThreeViewport();
+    return;
+  }
+
+  disposeThree();
+
+  if (r === 'dashboard') {
+    container.innerHTML = `<div class="page-pad">
+      <div class="hero-card">
+        <div>
+          <h2>ANATOMY 3D</h2>
+          <p>Explore the human body. Understand how life works.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn-primary" onclick="navigate('explorer')">Explore Anatomy in 3D</button>
+            <button class="btn-outline" onclick="navigate('learning')">Guided Learning</button>
+            <button class="btn-outline" onclick="navigate('quiz')">Take Quiz</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:14px">
+          <div class="glass-card"><div class="stat-num">${ORGANS.length}</div><div class="muted">3D Structures</div></div>
+          <div class="glass-card"><div class="stat-num">${SYSTEMS.length - 1}</div><div class="muted">Systems</div></div>
+          <div class="glass-card"><div class="stat-num">${QUIZ_BANK.length}</div><div class="muted">Quiz Items</div></div>
+        </div>
+      </div>
+      <h3>Featured 3D Anatomical Models</h3>
+      <div class="grid-cards">
+        ${['left_ventricle', 'arterial_tree', 'peripheral_nerves', 'cerebrum', 'liver', 'right_lung', 'ribcage', 'right_kidney'].map(id => {
+          const o = ORGANS.find(x => x.id === id);
+          return `<div class="glass-card clickable" onclick="window.openOrgan('${o.id}')">
+            <strong>${o.name}</strong>
+            <div style="color:var(--cyan);font-size:11px;margin:4px 0">${o.latin}</div>
+            <p class="muted">${o.loc}</p>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+    window.openOrgan = (id) => focusOrganIn3D(id);
+  } else if (r === 'systems') {
+    container.innerHTML = `<div class="page-pad">
+      <h2>Human Organ Systems</h2><p class="muted" style="margin:6px 0 16px">Select any system to highlight and inspect its 3D structures.</p>
+      <div class="grid-cards">
+        ${SYSTEMS.filter(s => s.id !== 'all').map(s => `<div class="glass-card clickable" onclick="state.activeSystem='${s.id}'; navigate('explorer', true);">
+          <strong style="color:${s.color}">${s.name}</strong>
+          <p class="muted" style="margin-top:8px">${s.desc}</p>
+        </div>`).join('')}
+      </div>
+    </div>`;
+  } else if (r === 'organs') {
+    container.innerHTML = `<div class="page-pad">
+      <h2>Individual Organs & Structures (${ORGANS.length})</h2>
+      <div class="grid-cards">
+        ${ORGANS.map(o => `<div class="glass-card clickable" onclick="window.openOrgan('${o.id}')">
+          <strong>${o.name}</strong>
+          <div style="color:var(--cyan);font-size:11px;margin:3px 0">${o.latin} • ${o.region}</div>
+          <p class="muted">${o.desc.slice(0, 95)}...</p>
+        </div>`).join('')}
+      </div>
+    </div>`;
+    window.openOrgan = (id) => focusOrganIn3D(id);
+  } else if (r === 'learning') {
+    const lesson = LESSONS[state.lessonIdx];
+    const step = lesson.steps[state.lessonStep];
+    container.innerHTML = `<div class="page-pad">
+      <h2>Learning Mode</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+        ${LESSONS.map((l, i) => `<button class="chip ${i===state.lessonIdx?'active':''}" onclick="state.lessonIdx=${i}; state.lessonStep=0; renderCurrentView();">${l.title}</button>`).join('')}
+      </div>
+      <div class="glass-card">
+        <h3>${step.t}</h3>
+        <p class="muted" style="margin:10px 0"><strong>3D Identification:</strong> ${step.tip}</p>
+        <p class="muted" style="margin-bottom:14px"><strong>Function:</strong> ${step.fn}</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn-primary" onclick="window.openOrgan('${step.organ}')">Inspect in 3D</button>
+          <button class="btn-outline" onclick="state.lessonStep=Math.max(0,state.lessonStep-1); renderCurrentView();">Previous</button>
+          <button class="btn-outline" onclick="state.lessonStep=(state.lessonStep+1)%${lesson.steps.length}; renderCurrentView();">Next Step</button>
+        </div>
+      </div>
+    </div>`;
+    window.openOrgan = (id) => focusOrganIn3D(id);
+  } else if (r === 'quiz') {
+    if (state.quizDone) {
+      container.innerHTML = `<div class="page-pad"><div class="glass-card" style="text-align:center;padding:30px">
+        <h2>Quiz Complete!</h2>
+        <div class="stat-num" style="margin:12px 0">${state.quizScore} / ${QUIZ_BANK.length}</div>
+        <button class="btn-primary" onclick="state.quizIdx=0; state.quizScore=0; state.quizSel=null; state.quizSubmitted=false; state.quizDone=false; renderCurrentView();">Retry Quiz</button>
+      </div></div>`;
+      return;
+    }
+    const q = QUIZ_BANK[state.quizIdx];
+    container.innerHTML = `<div class="page-pad">
+      <h2>Anatomy Quiz (${state.quizIdx + 1} / ${QUIZ_BANK.length}) • Score: ${state.quizScore}</h2>
+      <div class="glass-card" style="margin-top:14px">
+        <span class="tag-pill">${q.sys.toUpperCase()}</span> <span class="tag-pill">${q.diff}</span>
+        <h3 style="margin:12px 0">${q.q}</h3>
+        ${q.opts.map((opt, idx) => {
+          let cls = 'quiz-opt';
+          if (state.quizSubmitted) {
+            if (idx === q.ans) cls += ' correct';
+            else if (idx === state.quizSel) cls += ' wrong';
+          } else if (idx === state.quizSel) cls += ' selected';
+          return `<button class="${cls}" onclick="if(!state.quizSubmitted){state.quizSel=${idx}; renderCurrentView();}">${String.fromCharCode(65+idx)}. ${opt}</button>`;
+        }).join('')}
+        ${state.quizSubmitted ? `<div class="info-block" style="margin-top:12px"><p class="muted">${q.exp}</p></div>` : ''}
+        <div style="margin-top:14px">
+          ${!state.quizSubmitted
+            ? `<button class="btn-primary" onclick="if(state.quizSel!==null){state.quizSubmitted=true; if(state.quizSel===${q.ans}) state.quizScore++; renderCurrentView();}">Check Answer</button>`
+            : `<button class="btn-primary" onclick="if(state.quizIdx+1>=${QUIZ_BANK.length}) state.quizDone=true; else{state.quizIdx++; state.quizSel=null; state.quizSubmitted=false;} renderCurrentView();">Next Question</button>`
+          }
+        </div>
+      </div>
+    </div>`;
+  } else if (r === 'about') {
+    container.innerHTML = `<div class="page-pad">
+      <h2>About ANATOMY 3D & GLB/GLTF Model Loader</h2>
+      <div class="glass-card" style="margin-top:14px">
+        <p class="muted">Supports standard binary <strong>.glb</strong> and <strong>.gltf</strong> anatomical models via Three.js <code>GLTFLoader</code>, with high-detail multi-system procedural 3D meshes as automatic fallback.</p>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <label class="btn-primary" style="display:inline-block;cursor:pointer">
+            Upload & Preview .GLB / .GLTF File
+            <input type="file" accept=".glb,.gltf" style="display:none" id="glbUpload" />
+          </label>
+          ${state.customGlbUrl ? `<button class="btn-outline" onclick="navigate('explorer')">Open Custom Model in 3D</button>
+            <button class="btn-outline" onclick="state.customGlbUrl=null; state.customGlbName=null; renderCurrentView();">Restore Human Atlas</button>` : ''}
+        </div>
+        <p class="muted" id="glbStatus" style="margin-top:10px">${state.customGlbName ? `Active custom model: ${state.customGlbName}` : ''}</p>
+      </div>
+    </div>`;
+    document.getElementById('glbUpload').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      new GLTFLoader().load(url, (gltf) => {
+        state.customGlbUrl = url;
+        state.customGlbName = file.name;
+        document.getElementById('glbStatus').textContent = `Loaded "${file.name}" (${gltf.scene.children.length} root mesh groups). Opening 3D Studio...`;
+        setTimeout(() => navigate('explorer'), 450);
+      }, undefined, (err) => {
+        document.getElementById('glbStatus').textContent = `Error parsing GLB/GLTF: ${err.message || err}`;
+      });
+    };
+  }
+}
+
+window.state = state;
+window.renderCurrentView = renderCurrentView;
+window.updateTreePane = updateTreePane;
+window.applySceneVisibility = applySceneVisibility;
+syncFromHash();
+</script>
+</body>
+</html>

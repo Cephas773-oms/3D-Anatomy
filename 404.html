@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Redirecting — ANATOMY 3D</title>
+  <script>
+    // GitHub Pages SPA fallback: handles both user/org root sites (user.github.io)
+    // and project subpath sites (user.github.io/repo-name/) without 404 loops.
+    (function () {
+      var l = window.location;
+      var segments = l.pathname.split('/').filter(Boolean);
+      var knownRoutes = [
+        'dashboard', 'explorer', 'systems', 'organs',
+        'sys_skeletal', 'sys_cardio', 'sys_nervous',
+        'sys_resp', 'sys_digest', 'learning', 'quiz', 'about'
+      ];
+      var last = segments[segments.length - 1] || '';
+      var hasKnownRoute = knownRoutes.indexOf(last) !== -1;
+      var route = hasKnownRoute ? last : 'explorer';
+
+      if (hasKnownRoute) {
+        var baseSegments = segments.slice(0, -1);
+        var basePath = baseSegments.length ? '/' + baseSegments.join('/') + '/' : '/';
+        l.replace(l.protocol + '//' + l.host + basePath + '#/' + route);
+        return;
+      }
+
+      // Unknown path: probe root /index.html first (user site), then /<repo>/index.html (project site)
+      var origin = l.protocol + '//' + l.host;
+      fetch(origin + '/index.html', { method: 'HEAD' })
+        .then(function (res) {
+          if (res.ok) {
+            l.replace(origin + '/#/' + route);
+          } else if (segments.length > 0) {
+            l.replace(origin + '/' + segments[0] + '/#/' + route);
+          } else {
+            l.replace(origin + '/');
+          }
+        })
+        .catch(function () {
+          l.replace(origin + '/#/' + route);
+        });
+    })();
+  </script>
+</head>
+<body>
+  <p>Redirecting to ANATOMY 3D...</p>
+</body>
+</html>
