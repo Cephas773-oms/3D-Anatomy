@@ -1,0 +1,6 @@
+{
+  "name": "ANATOMY 3D",
+  "description": "Interactive 3D Human Anatomy Explorer for medical students, educators, and healthcare professionals featuring real-time 3D organ inspection, system filtering, guided lessons, and quizzes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,528 @@
+package com.example.engine3d
+
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import com.example.data.OrgansData
+import com.example.model.CameraViewPreset
+import com.example.model.OrganSystemId
+import com.example.model.Vec3
+import java.nio.FloatBuffer
+import java.nio.ShortBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class RenderSceneConfig(
+    val selectedOrganId: String? = null,
+    val hoveredOrganId: String? = null,
+    val activeSystem: OrganSystemId = OrganSystemId.ALL,
+    val hiddenOrganIds: Set<String> = emptySet(),
+    val isolatedOrganId: String? = null,
+    val showBodyShell: Boolean = true,
+    val showSkeletalOverlay: Boolean = true,
+    val showMuscularOverlay: Boolean = false
+)
+
+private class GpuMesh(
+    val posBuf: FloatBuffer,
+    val normBuf: FloatBuffer,
+    val idxBuf: ShortBuffer,
+    val indexCount: Int,
+    val meshData: MeshData
+)
+
+class AnatomyRenderer(
+    private val modelRepository: ModelRepository
+) : GLSurfaceView.Renderer {
+
+    @Volatile
+    var sceneConfig: RenderSceneConfig = RenderSceneConfig()
+
+    // Smoothly interpolated camera state
+    private var curYawDeg = 18f
+    private var curPitchDeg = 12f
+    private var curDistance = 3.25f
+    private var curTargetX = 0f
+    private var curTargetY = 0.25f
+    private var curTargetZ = 0f
+
+    @Volatile var targetYawDeg = 18f
+    @Volatile var targetPitchDeg = 12f
+    @Volatile var targetDistance = 3.25f
+    @Volatile var targetFocusX = 0f
+    @Volatile var targetFocusY = 0.25f
+    @Volatile var targetFocusZ = 0f
+
+    private var viewportWidth = 1
+    private var viewportHeight = 1
+
+    private val projMatrix = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val mvpMatrix = FloatArray(16)
+    private val normalMatrix = FloatArray(16)
+
+    private var shaderProgram = 0
+    private var aPosition = 0
+    private var aNormal = 0
+    private var uMvpMatrix = 0
+    private var uModelMatrix = 0
+    private var uCameraPos = 0
+    private var uBaseColor = 0
+    private var uAlpha = 0
+    private var uEmissive = 0
+    private var uRimStrength = 0
+
+    private val gpuMeshes = HashMap<String, GpuMesh>()
+    private var bodyShellGpu: GpuMesh? = null
+    private var startTimeNs = System.nanoTime()
+
+    private val heartIds = setOf("right_atrium", "left_atrium", "right_ventricle", "left_ventricle", "aorta")
+    private val lungIds = setOf("right_lung", "left_lung")
+
+    @Volatile
+    var meshVersionToSync = 0
+    private var syncedMeshVersion = -1
+
+    fun applyPreset(preset: CameraViewPreset) {
+        targetYawDeg = preset.yawDeg
+        targetPitchDeg = preset.pitchDeg
+        if (preset == CameraViewPreset.RESET) {
+            targetDistance = 3.25f
+            targetFocusX = 0f
+            targetFocusY = 0.25f
+            targetFocusZ = 0f
+        }
+    }
+
+    fun focusOn(target: Vec3, distance: Float) {
+        targetFocusX = target.x
+        targetFocusY = target.y
+        targetFocusZ = target.z
+        targetDistance = distance.coerceIn(0.65f, 4.8f)
+    }
+
+    fun orbitBy(deltaYaw: Float, deltaPitch: Float) {
+        targetYawDeg += deltaYaw
+        targetPitchDeg = (targetPitchDeg + deltaPitch).coerceIn(-75f, 75f)
+    }
+
+    fun zoomBy(scaleFactor: Float) {
+        targetDistance = (targetDistance / scaleFactor).coerceIn(0.55f, 5.2f)
+    }
+
+    fun panBy(dxScreen: Float, dyScreen: Float) {
+        val yawRad = targetYawDeg * PI.toFloat() / 180f
+        val panSpeed = targetDistance * 0.0014f
+        val rightX = cos(yawRad)
+        val rightZ = -sin(yawRad)
+        targetFocusX = (targetFocusX - rightX * dxScreen * panSpeed).coerceIn(-1.2f, 1.2f)
+        targetFocusZ = (targetFocusZ - rightZ * dxScreen * panSpeed).coerceIn(-1.2f, 1.2f)
+        targetFocusY = (targetFocusY + dyScreen * panSpeed).coerceIn(-1.5f, 1.8f)
+    }
+
+    fun pickOrganAt(tapX: Float, tapY: Float): String? {
+        if (viewportWidth <= 0 || viewportHeight <= 0) return null
+        val ndcX = (2f * tapX) / viewportWidth - 1f
+        val ndcY = 1f - (2f * tapY) / viewportHeight
+
+        val vp = FloatArray(16)
+        val invVp = FloatArray(16)
+        synchronized(this) {
+            Matrix.multiplyMM(vp, 0, projMatrix, 0, viewMatrix, 0)
+        }
+        if (!Matrix.invertM(invVp, 0, vp, 0)) return null
+
+        val nearWorld = FloatArray(4)
+        val farWorld = FloatArray(4)
+        Matrix.multiplyMV(nearWorld, 0, invVp, 0, floatArrayOf(ndcX, ndcY, -1f, 1f), 0)
+        Matrix.multiplyMV(farWorld, 0, invVp, 0, floatArrayOf(ndcX, ndcY, 1f, 1f), 0)
+        if (abs(nearWorld[3]) < 1e-6f || abs(farWorld[3]) < 1e-6f) return null
+
+        val origin = Vec3(nearWorld[0] / nearWorld[3], nearWorld[1] / nearWorld[3], nearWorld[2] / nearWorld[3])
+        val farPt = Vec3(farWorld[0] / farWorld[3], farWorld[1] / farWorld[3], farWorld[2] / farWorld[3])
+        val dir = normalize(Vec3(farPt.x - origin.x, farPt.y - origin.y, farPt.z - origin.z))
+
+        val cfg = sceneConfig
+        var bestOrganId: String? = null
+        var bestDist = Float.MAX_VALUE
+
+        for (organ in OrgansData.allOrgans) {
+            if (!isOrganVisible(organ.id, organ.isBodyOverlay, cfg)) continue
+            val gpu = gpuMeshes[organ.id] ?: continue
+            // Prefer internal organs over outer overlays if both intersect near same depth
+            val hitDist = rayHitMeshOrSphere(origin, dir, gpu.meshData)
+            if (hitDist != null) {
+                val effectiveDist = if (organ.isBodyOverlay) hitDist + 0.14f else hitDist
+                if (effectiveDist < bestDist) {
+                    bestDist = effectiveDist
+                    bestOrganId = organ.id
+                }
+            }
+        }
+        return bestOrganId
+    }
+
+    private fun rayHitMeshOrSphere(origin: Vec3, dir: Vec3, mesh: MeshData): Float? {
+        // Fast bounding sphere reject
+        val ocX = origin.x - mesh.center.x
+        val ocY = origin.y - mesh.center.y
+        val ocZ = origin.z - mesh.center.z
+        val b = ocX * dir.x + ocY * dir.y + ocZ * dir.z
+        val r = mesh.boundingRadius * 1.12f
+        val c = ocX * ocX + ocY * ocY + ocZ * ocZ - r * r
+        val disc = b * b - c
+        if (disc < 0f) return null
+
+        // Exact Moller-Trumbore ray-triangle test across mesh
+        var closestT = Float.MAX_VALUE
+        val pos = mesh.positions
+        val idx = mesh.indices
+        for (i in idx.indices step 3) {
+            val i0 = (idx[i].toInt() and 0xFFFF) * 3
+            val i1 = (idx[i + 1].toInt() and 0xFFFF) * 3
+            val i2 = (idx[i + 2].toInt() and 0xFFFF) * 3
+            val t = rayTriangleIntersect(
+                origin, dir,
+                pos[i0], pos[i0 + 1], pos[i0 + 2],
+                pos[i1], pos[i1 + 1], pos[i1 + 2],
+                pos[i2], pos[i2 + 1], pos[i2 + 2]
+            )
+            if (t != null && t < closestT) {
+                closestT = t
+            }
+        }
+        return if (closestT < Float.MAX_VALUE) closestT else null
+    }
+
+    private fun rayTriangleIntersect(
+        orig: Vec3, dir: Vec3,
+        v0x: Float, v0y: Float, v0z: Float,
+        v1x: Float, v1y: Float, v1z: Float,
+        v2x: Float, v2y: Float, v2z: Float
+    ): Float? {
+        val e1x = v1x - v0x; val e1y = v1y - v0y; val e1z = v1z - v0z
+        val e2x = v2x - v0x; val e2y = v2y - v0y; val e2z = v2z - v0z
+        val px = dir.y * e2z - dir.z * e2y
+        val py = dir.z * e2x - dir.x * e2z
+        val pz = dir.x * e2y - dir.y * e2x
+        val det = e1x * px + e1y * py + e1z * pz
+        if (abs(det) < 1e-6f) return null
+        val invDet = 1f / det
+        val tx = orig.x - v0x; val ty = orig.y - v0y; val tz = orig.z - v0z
+        val u = (tx * px + ty * py + tz * pz) * invDet
+        if (u < 0f || u > 1f) return null
+        val qx = ty * e1z - tz * e1y
+        val qy = tz * e1x - tx * e1z
+        val qz = tx * e1y - ty * e1x
+        val v = (dir.x * qx + dir.y * qy + dir.z * qz) * invDet
+        if (v < 0f || u + v > 1f) return null
+        val t = (e2x * qx + e2y * qy + e2z * qz) * invDet
+        return if (t > 0.01f) t else null
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES20.glClearColor(0.016f, 0.035f, 0.078f, 1f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_BACK)
+
+        shaderProgram = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        aPosition = GLES20.glGetAttribLocation(shaderProgram, "aPosition")
+        aNormal = GLES20.glGetAttribLocation(shaderProgram, "aNormal")
+        uMvpMatrix = GLES20.glGetUniformLocation(shaderProgram, "uMvpMatrix")
+        uModelMatrix = GLES20.glGetUniformLocation(shaderProgram, "uModelMatrix")
+        uCameraPos = GLES20.glGetUniformLocation(shaderProgram, "uCameraPos")
+        uBaseColor = GLES20.glGetUniformLocation(shaderProgram, "uBaseColor")
+        uAlpha = GLES20.glGetUniformLocation(shaderProgram, "uAlpha")
+        uEmissive = GLES20.glGetUniformLocation(shaderProgram, "uEmissive")
+        uRimStrength = GLES20.glGetUniformLocation(shaderProgram, "uRimStrength")
+
+        syncMeshesFromRepo()
+    }
+
+    private fun syncMeshesFromRepo() {
+        val shell = modelRepository.getBodyShellMesh()
+        bodyShellGpu = GpuMesh(
+            shell.toPositionBuffer(),
+            shell.toNormalBuffer(),
+            shell.toIndexBuffer(),
+            shell.indices.size,
+            shell
+        )
+        for (organ in OrgansData.allOrgans) {
+            val mesh = modelRepository.getMeshForOrgan(organ.id)
+                ?: AnatomicalMeshBuilder.buildOrganMesh(organ.id)
+            gpuMeshes[organ.id] = GpuMesh(
+                mesh.toPositionBuffer(),
+                mesh.toNormalBuffer(),
+                mesh.toIndexBuffer(),
+                mesh.indices.size,
+                mesh
+            )
+        }
+        syncedMeshVersion = meshVersionToSync
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewportWidth = max(width, 1)
+        viewportHeight = max(height, 1)
+        GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        Matrix.perspectiveM(projMatrix, 0, 40f, aspect, 0.08f, 30f)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (syncedMeshVersion != meshVersionToSync) {
+            syncMeshesFromRepo()
+        }
+
+        // Smooth camera damping
+        val lerp = 0.16f
+        curYawDeg += (targetYawDeg - curYawDeg) * lerp
+        curPitchDeg += (targetPitchDeg - curPitchDeg) * lerp
+        curDistance += (targetDistance - curDistance) * lerp
+        curTargetX += (targetFocusX - curTargetX) * lerp
+        curTargetY += (targetFocusY - curTargetY) * lerp
+        curTargetZ += (targetFocusZ - curTargetZ) * lerp
+
+        val yawRad = curYawDeg * PI.toFloat() / 180f
+        val pitchRad = curPitchDeg * PI.toFloat() / 180f
+        val camX = curTargetX + curDistance * cos(pitchRad) * sin(yawRad)
+        val camY = curTargetY + curDistance * sin(pitchRad)
+        val camZ = curTargetZ + curDistance * cos(pitchRad) * cos(yawRad)
+
+        synchronized(this) {
+            Matrix.setLookAtM(
+                viewMatrix, 0,
+                camX, camY, camZ,
+                curTargetX, curTargetY, curTargetZ,
+                0f, 1f, 0f
+            )
+        }
+
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        GLES20.glUseProgram(shaderProgram)
+        GLES20.glUniform3f(uCameraPos, camX, camY, camZ)
+
+        val elapsedSec = (System.nanoTime() - startTimeNs) / 1_000_000_000f
+        val heartbeat = 1f + 0.025f * max(0f, sin(elapsedSec * 4.5f))
+        val breath = 1f + 0.018f * sin(elapsedSec * 1.4f)
+        val selectPulse = 0.28f + 0.14f * sin(elapsedSec * 4.0f)
+
+        val cfg = sceneConfig
+
+        // Pass 1: Opaque / active system organs
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDepthMask(true)
+
+        val translucentQueue = ArrayList<Pair<GpuMesh, RenderMeta>>()
+
+        for (organ in OrgansData.allOrgans) {
+            if (!isOrganVisible(organ.id, organ.isBodyOverlay, cfg)) continue
+            val gpu = gpuMeshes[organ.id] ?: continue
+
+            val isSelected = cfg.selectedOrganId == organ.id
+            val isHovered = cfg.hoveredOrganId == organ.id
+            val inActiveSystem = cfg.activeSystem == OrganSystemId.ALL || organ.systems.contains(cfg.activeSystem)
+
+            val shouldGhost = (!inActiveSystem && !isSelected) ||
+                (organ.id == "ribcage" && cfg.activeSystem != OrganSystemId.SKELETAL && !isSelected) ||
+                (organ.id == "skull" && cfg.activeSystem != OrganSystemId.SKELETAL && !isSelected) ||
+                (organ.category == com.example.model.OrganCategory.MUSCULAR && cfg.activeSystem != OrganSystemId.MUSCULAR && !isSelected)
+
+            val meta = RenderMeta(
+                organId = organ.id,
+                r = organ.colorRgb.first,
+                g = organ.colorRgb.second,
+                b = organ.colorRgb.third,
+                alpha = when {
+                    isSelected -> 1f
+                    shouldGhost -> 0.18f
+                    else -> 1f
+                },
+                emissive = when {
+                    isSelected -> selectPulse
+                    isHovered -> 0.22f
+                    inActiveSystem && cfg.activeSystem != OrganSystemId.ALL -> 0.08f
+                    else -> 0.0f
+                },
+                rimStrength = if (isSelected) 0.85f else 0.35f,
+                scalePulse = when {
+                    organ.id in heartIds -> heartbeat
+                    organ.id in lungIds -> breath
+                    else -> 1f
+                }
+            )
+
+            if (meta.alpha < 0.99f) {
+                translucentQueue.add(gpu to meta)
+            } else {
+                drawGpuMesh(gpu, meta, camX, camY, camZ)
+            }
+        }
+
+        // Pass 2: Translucent ghosted organs + Holographic Human Body Shell
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+
+        for ((gpu, meta) in translucentQueue) {
+            drawGpuMesh(gpu, meta, camX, camY, camZ)
+        }
+
+        if (cfg.showBodyShell && cfg.isolatedOrganId == null) {
+            bodyShellGpu?.let { shell ->
+                drawGpuMesh(
+                    shell,
+                    RenderMeta(
+                        organId = "body_shell",
+                        r = 0.18f,
+                        g = 0.68f,
+                        b = 0.95f,
+                        alpha = 0.13f,
+                        emissive = 0.03f,
+                        rimStrength = 0.92f,
+                        scalePulse = 1f
+                    ),
+                    camX, camY, camZ
+                )
+            }
+        }
+
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun isOrganVisible(organId: String, isBodyOverlay: Boolean, cfg: RenderSceneConfig): Boolean {
+        if (cfg.isolatedOrganId != null) {
+            return cfg.isolatedOrganId == organId
+        }
+        if (organId in cfg.hiddenOrganIds) return false
+        if (organId == "skull" || organId == "ribcage" || organId == "spine" || organId == "pelvis") {
+            return cfg.showSkeletalOverlay || cfg.activeSystem == OrganSystemId.SKELETAL || cfg.selectedOrganId == organId
+        }
+        if (organId == "musculature_torso" || organId == "musculature_limbs") {
+            return cfg.showMuscularOverlay || cfg.activeSystem == OrganSystemId.MUSCULAR || cfg.selectedOrganId == organId
+        }
+        return true
+    }
+
+    private fun drawGpuMesh(gpu: GpuMesh, meta: RenderMeta, camX: Float, camY: Float, camZ: Float) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        if (meta.scalePulse != 1f) {
+            val c = gpu.meshData.center
+            Matrix.translateM(modelMatrix, 0, c.x, c.y, c.z)
+            Matrix.scaleM(modelMatrix, 0, meta.scalePulse, meta.scalePulse, meta.scalePulse)
+            Matrix.translateM(modelMatrix, 0, -c.x, -c.y, -c.z)
+        }
+
+        val vp = FloatArray(16)
+        Matrix.multiplyMM(vp, 0, projMatrix, 0, viewMatrix, 0)
+        Matrix.multiplyMM(mvpMatrix, 0, vp, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(uMvpMatrix, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(uModelMatrix, 1, false, modelMatrix, 0)
+        GLES20.glUniform3f(uBaseColor, meta.r, meta.g, meta.b)
+        GLES20.glUniform1f(uAlpha, meta.alpha)
+        GLES20.glUniform1f(uEmissive, meta.emissive)
+        GLES20.glUniform1f(uRimStrength, meta.rimStrength)
+
+        gpu.posBuf.position(0)
+        GLES20.glEnableVertexAttribArray(aPosition)
+        GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, 0, gpu.posBuf)
+
+        gpu.normBuf.position(0)
+        GLES20.glEnableVertexAttribArray(aNormal)
+        GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, 0, gpu.normBuf)
+
+        gpu.idxBuf.position(0)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, gpu.indexCount, GLES20.GL_UNSIGNED_SHORT, gpu.idxBuf)
+
+        GLES20.glDisableVertexAttribArray(aPosition)
+        GLES20.glDisableVertexAttribArray(aNormal)
+    }
+
+    private fun buildProgram(vsSource: String, fsSource: String): Int {
+        val vs = compileShader(GLES20.GL_VERTEX_SHADER, vsSource)
+        val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fsSource)
+        return GLES20.glCreateProgram().also { prog ->
+            GLES20.glAttachShader(prog, vs)
+            GLES20.glAttachShader(prog, fs)
+            GLES20.glLinkProgram(prog)
+        }
+    }
+
+    private fun compileShader(type: Int, src: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader, src)
+        GLES20.glCompileShader(shader)
+        return shader
+    }
+
+    private fun normalize(v: Vec3): Vec3 {
+        val l = sqrt(v.x * v.x + v.y * v.y + v.z * v.z).coerceAtLeast(1e-6f)
+        return Vec3(v.x / l, v.y / l, v.z / l)
+    }
+
+    private data class RenderMeta(
+        val organId: String,
+        val r: Float,
+        val g: Float,
+        val b: Float,
+        val alpha: Float,
+        val emissive: Float,
+        val rimStrength: Float,
+        val scalePulse: Float
+    )
+
+    companion object {
+        private const val VERTEX_SHADER = """
+            uniform mat4 uMvpMatrix;
+            uniform mat4 uModelMatrix;
+            attribute vec3 aPosition;
+            attribute vec3 aNormal;
+            varying vec3 vWorldPos;
+            varying vec3 vWorldNormal;
+            void main() {
+                vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
+                vWorldPos = worldPos.xyz;
+                vWorldNormal = normalize((uModelMatrix * vec4(aNormal, 0.0)).xyz);
+                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+            }
+        """
+
+        private const val FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform vec3 uCameraPos;
+            uniform vec3 uBaseColor;
+            uniform float uAlpha;
+            uniform float uEmissive;
+            uniform float uRimStrength;
+            varying vec3 vWorldPos;
+            varying vec3 vWorldNormal;
+            void main() {
+                vec3 N = normalize(vWorldNormal);
+                vec3 V = normalize(uCameraPos - vWorldPos);
+                // Key warm-white surgical light + cool cyan rim light
+                vec3 L1 = normalize(vec3(1.5, 2.2, 2.4));
+                vec3 L2 = normalize(vec3(-2.0, 0.6, -1.5));
+                float diff1 = max(dot(N, L1), 0.0);
+                float diff2 = max(dot(N, L2), 0.0) * 0.42;
+                vec3 H1 = normalize(L1 + V);
+                float spec = pow(max(dot(N, H1), 0.0), 32.0) * 0.45;
+                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+                vec3 rimColor = vec3(0.0, 0.90, 1.0) * fresnel * uRimStrength;
+                vec3 lit = uBaseColor * (0.28 + 0.72 * diff1 + diff2) + vec3(spec) + rimColor + uBaseColor * uEmissive;
+                gl_FragColor = vec4(lit, uAlpha);
+            }
+        """
+    }
+}
