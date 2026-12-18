@@ -41,9 +41,14 @@ import com.example.engine3d.AnatomyRenderer
 import com.example.model.AnatomyLayerMode
 import com.example.model.CameraViewPreset
 import com.example.model.OrganSystemId
+import com.example.physiology.PhysiologyParams
+import com.example.physiology.PhysiologyPreset
+import com.example.physiology.PhysiologyProcessId
 import com.example.ui.components.AnatomyTreePanel
 import com.example.ui.components.AnatomyViewport3D
 import com.example.ui.components.OrganInfoPanel
+import com.example.ui.components.PhysiologyLabPanel
+import com.example.ui.components.PhysiologyLiveDock
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavySurface
@@ -76,6 +81,12 @@ fun ExplorerScreen(
     onToggleIsolateOrgan: (String) -> Unit,
     onSetInfoSheetExpanded: (Boolean) -> Unit,
     onStartRelatedQuiz: (OrganSystemId) -> Unit,
+    onSelectPhysiologyProcess: (PhysiologyProcessId) -> Unit,
+    onApplyPhysiologyPreset: (PhysiologyPreset) -> Unit,
+    onUpdatePhysiologyParams: ((PhysiologyParams) -> PhysiologyParams) -> Unit,
+    onResetPhysiology: () -> Unit,
+    onToggleFlowParticles: () -> Unit,
+    onSetPhysiologyLabSheetOpen: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val selectedOrgan = uiState.selectedOrganId?.let { OrgansData.findById(it) }
@@ -102,46 +113,75 @@ fun ExplorerScreen(
                     .fillMaxHeight()
             )
 
-            AnatomyViewport3D(
-                renderer = renderer,
-                selectedOrgan = selectedOrgan,
-                activeSystem = uiState.activeSystem,
-                layerMode = uiState.layerMode,
-                modelsLoading = uiState.modelsLoading,
-                modelsLoadedCount = uiState.modelsLoadedCount,
-                modelsTotalCount = uiState.modelsTotalCount,
-                showBodyShell = uiState.showBodyShell,
-                showSkeletalOverlay = uiState.showSkeletalOverlay,
-                showMuscularOverlay = uiState.showMuscularOverlay,
-                physiologyPlaying = uiState.physiologyPlaying,
-                heartRateBpm = uiState.heartRateBpm,
-                isolatedOrganId = uiState.isolatedOrganId,
-                showQuickInspectBanner = false,
-                showTreeButton = false,
-                onOrganTapped = onOrganTapped,
-                onSelectSystem = onSelectSystem,
-                onSelectLayerMode = onSelectLayerMode,
-                onCameraPreset = onCameraPreset,
-                onZoom = onZoom,
-                onToggleBodyShell = onToggleBodyShell,
-                onToggleSkeletal = onToggleSkeletal,
-                onToggleMuscular = onToggleMuscular,
-                onTogglePhysiology = onTogglePhysiology,
-                onCycleHeartRate = onCycleHeartRate,
-                onOpenOrganLayersSheet = { showTreeSheet = true },
-                onOpenInfoSheet = {},
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-            )
+            ) {
+                AnatomyViewport3D(
+                    renderer = renderer,
+                    selectedOrgan = selectedOrgan,
+                    activeSystem = uiState.activeSystem,
+                    layerMode = uiState.layerMode,
+                    modelsLoading = uiState.modelsLoading,
+                    modelsLoadedCount = uiState.modelsLoadedCount,
+                    modelsTotalCount = uiState.modelsTotalCount,
+                    showBodyShell = uiState.showBodyShell,
+                    showSkeletalOverlay = uiState.showSkeletalOverlay,
+                    showMuscularOverlay = uiState.showMuscularOverlay,
+                    physiologyPlaying = uiState.physiologyPlaying,
+                    heartRateBpm = uiState.heartRateBpm,
+                    isolatedOrganId = uiState.isolatedOrganId,
+                    showQuickInspectBanner = false,
+                    showTreeButton = false,
+                    onOrganTapped = onOrganTapped,
+                    onSelectSystem = onSelectSystem,
+                    onSelectLayerMode = onSelectLayerMode,
+                    onCameraPreset = onCameraPreset,
+                    onZoom = onZoom,
+                    onToggleBodyShell = onToggleBodyShell,
+                    onToggleSkeletal = onToggleSkeletal,
+                    onToggleMuscular = onToggleMuscular,
+                    onTogglePhysiology = onTogglePhysiology,
+                    onCycleHeartRate = onCycleHeartRate,
+                    onOpenOrganLayersSheet = { showTreeSheet = true },
+                    onOpenInfoSheet = {},
+                    modifier = Modifier.fillMaxSize()
+                )
+                PhysiologyLiveDock(
+                    state = uiState.physiology,
+                    isPlaying = uiState.physiologyPlaying,
+                    onSelectProcess = onSelectPhysiologyProcess,
+                    onTogglePlaying = onTogglePhysiology,
+                    onReset = onResetPhysiology,
+                    onToggleParticles = onToggleFlowParticles,
+                    onOpenLab = { onSetPhysiologyLabSheetOpen(!uiState.physiology.isLabSheetOpen) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 14.dp, end = 14.dp, bottom = 68.dp)
+                )
+            }
 
             Box(
                 modifier = Modifier
-                    .width(340.dp)
+                    .width(360.dp)
                     .fillMaxHeight()
                     .background(NavyDeep)
             ) {
-                if (selectedOrgan != null) {
+                if (uiState.physiology.isLabSheetOpen) {
+                    PhysiologyLabPanel(
+                        state = uiState.physiology,
+                        isPlaying = uiState.physiologyPlaying,
+                        onSelectProcess = onSelectPhysiologyProcess,
+                        onTogglePlaying = onTogglePhysiology,
+                        onReset = onResetPhysiology,
+                        onApplyPreset = onApplyPhysiologyPreset,
+                        onUpdateParams = onUpdatePhysiologyParams,
+                        onToggleParticles = onToggleFlowParticles,
+                        onClose = { onSetPhysiologyLabSheetOpen(false) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (selectedOrgan != null) {
                     OrganInfoPanel(
                         organ = selectedOrgan,
                         isIsolated = uiState.isolatedOrganId == selectedOrgan.id,
@@ -184,7 +224,7 @@ fun ExplorerScreen(
                 physiologyPlaying = uiState.physiologyPlaying,
                 heartRateBpm = uiState.heartRateBpm,
                 isolatedOrganId = uiState.isolatedOrganId,
-                showQuickInspectBanner = true,
+                showQuickInspectBanner = false,
                 showTreeButton = true,
                 onOrganTapped = onOrganTapped,
                 onSelectSystem = onSelectSystem,
@@ -200,6 +240,41 @@ fun ExplorerScreen(
                 onOpenInfoSheet = { onSetInfoSheetExpanded(true) },
                 modifier = Modifier.fillMaxSize()
             )
+            PhysiologyLiveDock(
+                state = uiState.physiology,
+                isPlaying = uiState.physiologyPlaying,
+                onSelectProcess = onSelectPhysiologyProcess,
+                onTogglePlaying = onTogglePhysiology,
+                onReset = onResetPhysiology,
+                onToggleParticles = onToggleFlowParticles,
+                onOpenLab = { onSetPhysiologyLabSheetOpen(true) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 10.dp, end = 10.dp, bottom = 68.dp)
+            )
+        }
+
+        if (uiState.physiology.isLabSheetOpen) {
+            val labSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { onSetPhysiologyLabSheetOpen(false) },
+                sheetState = labSheetState,
+                containerColor = NavyDeep,
+                contentColor = TextPrimary
+            ) {
+                PhysiologyLabPanel(
+                    state = uiState.physiology,
+                    isPlaying = uiState.physiologyPlaying,
+                    onSelectProcess = onSelectPhysiologyProcess,
+                    onTogglePlaying = onTogglePhysiology,
+                    onReset = onResetPhysiology,
+                    onApplyPreset = onApplyPhysiologyPreset,
+                    onUpdateParams = onUpdatePhysiologyParams,
+                    onToggleParticles = onToggleFlowParticles,
+                    onClose = { onSetPhysiologyLabSheetOpen(false) },
+                    modifier = Modifier.heightIn(max = 620.dp)
+                )
+            }
         }
 
         if (uiState.infoSheetExpanded && selectedOrgan != null) {

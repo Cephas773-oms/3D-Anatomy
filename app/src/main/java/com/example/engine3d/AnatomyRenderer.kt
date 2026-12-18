@@ -9,6 +9,8 @@ import com.example.model.CameraViewPreset
 import com.example.model.OrganCategory
 import com.example.model.OrganSystemId
 import com.example.model.Vec3
+import com.example.physiology.PhysiologyProcessId
+import com.example.physiology.PhysiologySnapshot
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import javax.microedition.khronos.egl.EGLConfig
@@ -32,7 +34,10 @@ data class RenderSceneConfig(
     val showSkeletalOverlay: Boolean = true,
     val showMuscularOverlay: Boolean = false,
     val physiologyPlaying: Boolean = true,
-    val heartRateBpm: Int = 72
+    val heartRateBpm: Int = 72,
+    val activeProcess: PhysiologyProcessId = PhysiologyProcessId.CARDIOVASCULAR,
+    val showFlowParticles: Boolean = true,
+    val physiologySnapshot: PhysiologySnapshot = PhysiologySnapshot()
 )
 
 private class GpuMesh(
@@ -92,6 +97,7 @@ class AnatomyRenderer(
 
     private val heartIds = setOf("right_atrium", "left_atrium", "right_ventricle", "left_ventricle", "aorta")
     private val lungIds = setOf("right_lung", "left_lung", "ribcage")
+    private val particleRenderer = PhysiologyParticleRenderer()
 
     @Volatile
     var meshVersionToSync = 0
@@ -250,6 +256,7 @@ class AnatomyRenderer(
         uRimStrength = GLES20.glGetUniformLocation(shaderProgram, "uRimStrength")
         uGlossiness = GLES20.glGetUniformLocation(shaderProgram, "uGlossiness")
 
+        particleRenderer.init()
         syncMeshesFromRepo()
     }
 
@@ -325,14 +332,26 @@ class AnatomyRenderer(
         GLES20.glUseProgram(shaderProgram)
         GLES20.glUniform3f(uCameraPos, camX, camY, camZ)
 
-        // Realistic Physiological Waveforms
-        val beatHz = cfg.heartRateBpm / 60f
-        val systoleWave = max(0f, sin(simTimeSec * beatHz * 2f * PI.toFloat())).pow(3f)
-        val heartbeatScale = if (cfg.physiologyPlaying) 1f + 0.032f * systoleWave else 1f
-        val breathPhase = sin(simTimeSec * 0.24f * 2f * PI.toFloat())
-        val breathScale = if (cfg.physiologyPlaying) 1f + 0.015f * breathPhase else 1f
-        val nervePulse = if (cfg.physiologyPlaying) 0.08f + 0.10f * max(0f, sin(simTimeSec * 3.2f)) else 0.04f
+        // Synchronized Scientifically Grounded Physiological Waveforms
+        val snap = cfg.physiologySnapshot
+        val systoleWave = snap.elastance
+        val heartbeatScale = if (cfg.physiologyPlaying) 1f + 0.055f * systoleWave else 1f
+        val aortaScale = if (cfg.physiologyPlaying) 1f + 0.036f * snap.bpNorm else 1f
+        val lungScale = if (cfg.physiologyPlaying) {
+            val amp = if (cfg.activeProcess == PhysiologyProcessId.RESPIRATORY) 0.068f else 0.022f
+            1f + amp * snap.lungVolNorm
+        } else 1f
+        val ribScale = if (cfg.physiologyPlaying && cfg.activeProcess == PhysiologyProcessId.RESPIRATORY) {
+            1f + 0.032f * snap.lungVolNorm
+        } else 1f
+        val nervePulse = if (cfg.physiologyPlaying) {
+            val spk = ((snap.fhnV + 1.0f) / 2.2f).coerceIn(0f, 1f)
+            if (cfg.activeProcess == PhysiologyProcessId.NERVOUS) 0.14f + 0.36f * spk else 0.08f + 0.10f * spk
+        } else 0.04f
         val selectPulse = 0.26f + 0.12f * sin(simTimeSec * 4.2f)
+        val limbHingeDeg = if (cfg.physiologyPlaying && cfg.activeProcess == PhysiologyProcessId.MUSCULOSKELETAL) {
+            (snap.elbowDeg - 28f) * 0.22f
+        } else 0f
 
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDepthMask(true)
@@ -347,12 +366,49 @@ class AnatomyRenderer(
             val isHovered = cfg.hoveredOrganId == organ.id
             val inActiveSystem = cfg.activeSystem == OrganSystemId.ALL || organ.systems.contains(cfg.activeSystem)
 
-            val shouldGhost = !inActiveSystem && !isSelected
+            // Gently ghost non-essential outer structures during active flow visualization so internal particles shine
+            val isProcessFocus = when (cfg.activeProcess) {
+                PhysiologyProcessId.CARDIOVASCULAR -> organ.id in heartIds || organ.id in setOf("arterial_tree", "venous_tree")
+                PhysiologyProcessId.RESPIRATORY -> organ.id in setOf("right_lung", "left_lung", "trachea", "bronchi")
+                PhysiologyProcessId.NERVOUS -> organ.id in setOf("cerebrum", "cerebellum", "brainstem", "peripheral_nerves")
+                PhysiologyProcessId.DIGESTIVE -> organ.id in setOf("stomach", "liver", "pancreas", "small_intestine", "large_intestine", "gallbladder")
+                PhysiologyProcessId.RENAL -> organ.id in setOf("right_kidney", "left_kidney", "urinary_bladder", "aorta")
+                PhysiologyProcessId.MUSCULOSKELETAL -> organ.id in setOf("musculature_limbs", "musculature_torso", "upper_limb_bones", "lower_limb_bones", "pelvis")
+            }
 
-            val physEmissive = when (organ.id) {
-                "arterial_tree", "aorta" -> 0.14f * systoleWave
-                "peripheral_nerves" -> nervePulse
-                "lymphatic_system" -> 0.06f
+            val shouldGhost = (!inActiveSystem && !isSelected) ||
+                (cfg.showFlowParticles && cfg.activeProcess == PhysiologyProcessId.RENAL && organ.id in setOf("small_intestine", "large_intestine", "liver", "ribcage") && !isSelected) ||
+                (cfg.showFlowParticles && cfg.activeProcess == PhysiologyProcessId.CARDIOVASCULAR && organ.id == "ribcage" && !isSelected) ||
+                (cfg.showFlowParticles && cfg.activeProcess == PhysiologyProcessId.DIGESTIVE && organ.id == "ribcage" && !isSelected) ||
+                (cfg.showFlowParticles && cfg.activeProcess == PhysiologyProcessId.NERVOUS && organ.id in setOf("skull", "ribcage") && !isSelected)
+
+            val physEmissive = when {
+                organ.id in setOf("left_ventricle", "right_ventricle", "left_atrium", "right_atrium") -> 0.22f * systoleWave
+                organ.id == "aorta" || organ.id == "arterial_tree" -> 0.20f * snap.bpNorm
+                organ.id == "peripheral_nerves" || (cfg.activeProcess == PhysiologyProcessId.NERVOUS && organ.id == "cerebrum") -> nervePulse
+                cfg.activeProcess == PhysiologyProcessId.RESPIRATORY && organ.id in setOf("right_lung", "left_lung") -> 0.16f * snap.lungVolNorm
+                cfg.activeProcess == PhysiologyProcessId.DIGESTIVE && organ.id in setOf("stomach", "small_intestine") -> 0.14f * snap.peristalsisWave
+                cfg.activeProcess == PhysiologyProcessId.RENAL && organ.id in setOf("right_kidney", "left_kidney") -> 0.16f + 0.14f * snap.ureterPulse
+                cfg.activeProcess == PhysiologyProcessId.MUSCULOSKELETAL && organ.id in setOf("musculature_limbs", "musculature_torso") -> 0.26f * snap.muscleAct
+                organ.id == "lymphatic_system" -> 0.06f
+                else -> 0f
+            }
+
+            val scalePulse = when {
+                organ.id == "aorta" -> aortaScale
+                organ.id in heartIds -> heartbeatScale
+                organ.id == "ribcage" -> ribScale
+                organ.id in lungIds -> lungScale
+                organ.id == "stomach" && cfg.activeProcess == PhysiologyProcessId.DIGESTIVE -> 1f + 0.045f * snap.peristalsisWave
+                organ.id == "small_intestine" && cfg.activeProcess == PhysiologyProcessId.DIGESTIVE -> 1f + 0.025f * sin(simTimeSec * 2.8f)
+                organ.id == "urinary_bladder" && cfg.activeProcess == PhysiologyProcessId.RENAL -> 0.88f + 0.30f * (snap.bladderPct / 100f)
+                organ.id in setOf("musculature_limbs", "musculature_torso") && cfg.activeProcess == PhysiologyProcessId.MUSCULOSKELETAL -> 1f + 0.055f * snap.muscleAct
+                else -> 1f
+            }
+
+            val tiltDeg = when {
+                organ.id in setOf("upper_limb_bones", "musculature_limbs") -> limbHingeDeg
+                organ.id == "lower_limb_bones" -> -limbHingeDeg * 0.45f
                 else -> 0f
             }
 
@@ -362,12 +418,13 @@ class AnatomyRenderer(
                 b = organ.colorRgb.third,
                 alpha = when {
                     isSelected -> 1f
-                    shouldGhost -> 0.14f
+                    shouldGhost -> 0.16f
                     else -> 1f
                 },
                 emissive = when {
                     isSelected -> selectPulse
                     isHovered -> 0.22f
+                    isProcessFocus && cfg.showFlowParticles -> 0.08f + physEmissive
                     inActiveSystem && cfg.activeSystem != OrganSystemId.ALL -> 0.08f + physEmissive
                     else -> physEmissive
                 },
@@ -377,11 +434,8 @@ class AnatomyRenderer(
                     else -> 0.16f
                 },
                 glossiness = organ.glossiness,
-                scalePulse = when {
-                    organ.id in heartIds -> heartbeatScale
-                    organ.id in lungIds -> breathScale
-                    else -> 1f
-                }
+                scalePulse = scalePulse,
+                hingeTiltDeg = tiltDeg
             )
 
             if (meta.alpha < 0.99f) {
@@ -420,6 +474,13 @@ class AnatomyRenderer(
 
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
+
+        // Draw live glowing 3D physiological flow particles over the translucent anatomy
+        if (cfg.showFlowParticles) {
+            val vp = FloatArray(16)
+            Matrix.multiplyMM(vp, 0, projMatrix, 0, viewMatrix, 0)
+            particleRenderer.draw(vp, cfg.activeProcess, snap)
+        }
     }
 
     private fun isOrganVisible(organId: String, cfg: RenderSceneConfig): Boolean {
@@ -466,10 +527,15 @@ class AnatomyRenderer(
 
     private fun drawGpuMesh(gpu: GpuMesh, meta: RenderMeta) {
         Matrix.setIdentityM(modelMatrix, 0)
-        if (meta.scalePulse != 1f) {
+        if (meta.scalePulse != 1f || meta.hingeTiltDeg != 0f) {
             val c = gpu.meshData.center
             Matrix.translateM(modelMatrix, 0, c.x, c.y, c.z)
-            Matrix.scaleM(modelMatrix, 0, meta.scalePulse, meta.scalePulse, meta.scalePulse)
+            if (meta.hingeTiltDeg != 0f) {
+                Matrix.rotateM(modelMatrix, 0, meta.hingeTiltDeg, 1f, 0f, 0f)
+            }
+            if (meta.scalePulse != 1f) {
+                Matrix.scaleM(modelMatrix, 0, meta.scalePulse, meta.scalePulse, meta.scalePulse)
+            }
             Matrix.translateM(modelMatrix, 0, -c.x, -c.y, -c.z)
         }
 
@@ -530,7 +596,8 @@ class AnatomyRenderer(
         val emissive: Float,
         val rimStrength: Float,
         val glossiness: Float,
-        val scalePulse: Float
+        val scalePulse: Float,
+        val hingeTiltDeg: Float = 0f
     )
 
     companion object {

@@ -113,9 +113,15 @@ fun AboutAndModelsScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Designed for medical students, biomedical engineering lecturers, and healthcare professionals. Powered by a real-time OpenGL ES 3D anatomical engine with GLB/GLTF 2.0 hot-swapping, 3D ray-picking, physiological system filtering, guided learning lessons, and a 32-question scientific assessment suite.",
+                    text = "Designed for medical students, biomedical engineering lecturers, and healthcare professionals. Powered by a real-time OpenGL ES 3D anatomical engine with coupled physiological simulations, live dual-trace graphs, GLB/GLTF 2.0 hot-swapping, 3D ray-picking, guided learning lessons, and a 32-question assessment suite.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Design by Petrus Petros Cephas",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CyanElectric
                 )
             }
         }

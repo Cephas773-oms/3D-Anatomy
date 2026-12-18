@@ -215,6 +215,15 @@ fun AnatomySidebarContent(
                 Spacer(Modifier.height(4.dp))
             }
         }
+        Spacer(Modifier.height(6.dp))
+        HorizontalDivider(color = GlassBorder.copy(alpha = 0.35f))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Design by Petrus Petros Cephas",
+            style = MaterialTheme.typography.labelSmall,
+            color = CyanElectric.copy(alpha = 0.85f),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+        )
     }
 }
 

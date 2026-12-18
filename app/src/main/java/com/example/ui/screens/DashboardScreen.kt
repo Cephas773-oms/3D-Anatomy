@@ -59,6 +59,7 @@ import com.example.data.SystemsData
 import com.example.model.AppNavItem
 import com.example.model.OrganCategory
 import com.example.model.OrganInfo
+import com.example.physiology.PhysiologyProcessId
 import com.example.ui.components.GlassCard
 import com.example.ui.components.SystemTagChip
 import com.example.ui.theme.CyanContainer
@@ -80,6 +81,7 @@ fun DashboardScreen(
     onOpenSearch: () -> Unit,
     onSelectOrgan: (String) -> Unit,
     onSelectCategory: (OrganCategory) -> Unit,
+    onStartSimulation: (PhysiologyProcessId, Boolean) -> Unit,
     onNavigate: (AppNavItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -156,6 +158,12 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CyanElectric
                             )
+                            Text(
+                                text = "Design by Petrus Petros Cephas",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
 
@@ -222,6 +230,68 @@ fun DashboardScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Learn", style = MaterialTheme.typography.labelLarge)
                         }
+                    }
+                }
+            }
+        }
+
+        // 1b. Live Coupled Physiology Simulations (Immediate Interactive Launchers)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitleRow(
+                    title = "Live Physiology Simulations",
+                    actionLabel = "Open Lab",
+                    onAction = { onStartSimulation(PhysiologyProcessId.CARDIOVASCULAR, true) }
+                )
+                PhysiologyProcessId.entries.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { proc ->
+                            val accent = Color(proc.accentHex)
+                            GlassCard(
+                                accentColor = accent,
+                                onClick = { onStartSimulation(proc, false) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("sim_card_${proc.name.lowercase()}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(accent)
+                                    )
+                                    Text(
+                                        text = proc.shortTitle.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = accent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    text = proc.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Run Live in 3D →",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyanElectric,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -351,6 +421,22 @@ fun DashboardScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // 6. Designer Credit Footer
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "ANATOMY 3D • Design by Petrus Petros Cephas",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextMuted
+                )
             }
         }
     }

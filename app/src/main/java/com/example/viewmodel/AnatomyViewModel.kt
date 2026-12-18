@@ -21,6 +21,12 @@ import com.example.model.OrganCategory
 import com.example.model.OrganInfo
 import com.example.model.OrganSystemId
 import com.example.model.QuizQuestion
+import com.example.physiology.CoupledPhysiologyEngine
+import com.example.physiology.PhysiologyParams
+import com.example.physiology.PhysiologyPreset
+import com.example.physiology.PhysiologyProcessId
+import com.example.physiology.PhysiologySnapshot
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +58,16 @@ data class LearningUiState(
     val completedLessonIds: Set<String> = emptySet()
 )
 
+data class PhysiologyUiState(
+    val activeProcess: PhysiologyProcessId = PhysiologyProcessId.CARDIOVASCULAR,
+    val showFlowParticles: Boolean = true,
+    val isLabSheetOpen: Boolean = false,
+    val params: PhysiologyParams = PhysiologyParams(),
+    val snapshot: PhysiologySnapshot = PhysiologySnapshot(),
+    val primaryWave: List<Float> = List(56) { 0f },
+    val secondaryWave: List<Float> = List(56) { 0f }
+)
+
 data class AnatomyUiState(
     val currentNav: AppNavItem = AppNavItem.DASHBOARD,
     val navHistory: List<AppNavItem> = emptyList(),
@@ -76,6 +92,7 @@ data class AnatomyUiState(
     val modelSlots: List<LoadedModelSlot> = emptyList(),
     val modelStatusMessage: String? = null,
     val infoSheetExpanded: Boolean = false,
+    val physiology: PhysiologyUiState = PhysiologyUiState(),
     val quiz: QuizUiState = QuizUiState(),
     val learning: LearningUiState = LearningUiState()
 )
@@ -84,13 +101,41 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
 
     val modelRepository = ModelRepository(application.applicationContext)
     val renderer = AnatomyRenderer(modelRepository)
+    private val physioEngine = CoupledPhysiologyEngine()
 
     private val _uiState = MutableStateFlow(AnatomyUiState())
     val uiState: StateFlow<AnatomyUiState> = _uiState.asStateFlow()
 
     init {
         preloadModels()
+        startPhysiologyLoop()
         syncRendererScene()
+    }
+
+    private fun startPhysiologyLoop() {
+        viewModelScope.launch {
+            while (true) {
+                delay(50L) // 20 Hz smooth live ECG/BP/Respiration/Neuron/Muscle telemetry
+                val st = _uiState.value
+                if (!st.physiologyPlaying) continue
+                val proc = st.physiology.activeProcess
+                val snap = physioEngine.step(0.05f, proc)
+                val nextPrimary = (st.physiology.primaryWave.drop(1) + snap.primarySample.coerceIn(-1.05f, 1.05f))
+                val nextSecondary = (st.physiology.secondaryWave.drop(1) + snap.secondarySample.coerceIn(-1.05f, 1.05f))
+                _uiState.update { cur ->
+                    cur.copy(
+                        heartRateBpm = physioEngine.params.hr,
+                        physiology = cur.physiology.copy(
+                            params = physioEngine.params,
+                            snapshot = snap,
+                            primaryWave = nextPrimary,
+                            secondaryWave = nextSecondary
+                        )
+                    )
+                }
+                syncRendererScene()
+            }
+        }
     }
 
     private fun preloadModels() {
@@ -326,9 +371,134 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
                 105 -> 135
                 else -> 60
             }
-            state.copy(heartRateBpm = nextBpm)
+            physioEngine.updateParams { it.copy(hr = nextBpm) }
+            state.copy(
+                heartRateBpm = nextBpm,
+                physiology = state.physiology.copy(params = physioEngine.params)
+            )
         }
         syncRendererScene()
+    }
+
+    // ==================== COUPLED PHYSIOLOGY LAB ====================
+    fun startPhysiologyProcess(process: PhysiologyProcessId, openExplorer: Boolean = false, openLab: Boolean = false) {
+        val sysId = when (process) {
+            PhysiologyProcessId.CARDIOVASCULAR -> OrganSystemId.CARDIOVASCULAR
+            PhysiologyProcessId.RESPIRATORY -> OrganSystemId.RESPIRATORY
+            PhysiologyProcessId.NERVOUS -> OrganSystemId.NERVOUS
+            PhysiologyProcessId.DIGESTIVE -> OrganSystemId.DIGESTIVE
+            PhysiologyProcessId.RENAL -> OrganSystemId.URINARY
+            PhysiologyProcessId.MUSCULOSKELETAL -> OrganSystemId.MUSCULAR
+        }
+        val snap = physioEngine.step(0.016f, process)
+        _uiState.update { state ->
+            state.copy(
+                currentNav = if (openExplorer) AppNavItem.EXPLORE_BODY else state.currentNav,
+                activeSystem = sysId,
+                selectedOrganId = process.focusOrganId,
+                physiologyPlaying = true,
+                showMuscularOverlay = process == PhysiologyProcessId.MUSCULOSKELETAL || state.showMuscularOverlay,
+                showSkeletalOverlay = true,
+                layerMode = AnatomyLayerMode.FULL_STUDIO,
+                isolatedOrganId = null,
+                physiology = state.physiology.copy(
+                    activeProcess = process,
+                    showFlowParticles = true,
+                    isLabSheetOpen = if (openLab) true else state.physiology.isLabSheetOpen,
+                    snapshot = snap,
+                    primaryWave = List(56) { 0f },
+                    secondaryWave = List(56) { 0f }
+                )
+            )
+        }
+        OrgansData.findById(process.focusOrganId)?.let {
+            val dist = when (process) {
+                PhysiologyProcessId.CARDIOVASCULAR, PhysiologyProcessId.MUSCULOSKELETAL -> 2.05f
+                PhysiologyProcessId.RESPIRATORY -> 1.65f
+                PhysiologyProcessId.NERVOUS -> 2.15f
+                PhysiologyProcessId.DIGESTIVE -> 1.68f
+                PhysiologyProcessId.RENAL -> 1.60f
+            }
+            renderer.focusOn(
+                if (process == PhysiologyProcessId.CARDIOVASCULAR || process == PhysiologyProcessId.MUSCULOSKELETAL)
+                    com.example.model.Vec3(0f, 0.35f, 0f)
+                else it.focusTarget,
+                dist
+            )
+        }
+        syncRendererScene()
+    }
+
+    fun applyPhysiologyPreset(preset: PhysiologyPreset) {
+        physioEngine.applyPreset(preset)
+        val proc = _uiState.value.physiology.activeProcess
+        val snap = physioEngine.step(0.016f, proc)
+        _uiState.update { state ->
+            state.copy(
+                heartRateBpm = physioEngine.params.hr,
+                physiology = state.physiology.copy(
+                    params = physioEngine.params,
+                    snapshot = snap,
+                    primaryWave = List(56) { 0f },
+                    secondaryWave = List(56) { 0f }
+                )
+            )
+        }
+        syncRendererScene()
+    }
+
+    fun updatePhysiologyParams(transform: (PhysiologyParams) -> PhysiologyParams) {
+        physioEngine.updateParams(transform)
+        val proc = _uiState.value.physiology.activeProcess
+        val snap = physioEngine.step(0.001f, proc)
+        _uiState.update { state ->
+            state.copy(
+                heartRateBpm = physioEngine.params.hr,
+                physiology = state.physiology.copy(
+                    params = physioEngine.params,
+                    snapshot = snap
+                )
+            )
+        }
+        syncRendererScene()
+    }
+
+    fun resetPhysiologySimulation() {
+        physioEngine.reset()
+        val proc = _uiState.value.physiology.activeProcess
+        val snap = physioEngine.step(0.016f, proc)
+        _uiState.update { state ->
+            state.copy(
+                physiologyPlaying = true,
+                heartRateBpm = physioEngine.params.hr,
+                physiology = state.physiology.copy(
+                    params = physioEngine.params,
+                    snapshot = snap,
+                    primaryWave = List(56) { 0f },
+                    secondaryWave = List(56) { 0f }
+                )
+            )
+        }
+        syncRendererScene()
+    }
+
+    fun toggleFlowParticles() {
+        _uiState.update { state ->
+            state.copy(
+                physiology = state.physiology.copy(
+                    showFlowParticles = !state.physiology.showFlowParticles
+                )
+            )
+        }
+        syncRendererScene()
+    }
+
+    fun setPhysiologyLabSheetOpen(open: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                physiology = state.physiology.copy(isLabSheetOpen = open)
+            )
+        }
     }
 
     fun setInfoSheetExpanded(expanded: Boolean) {
@@ -611,7 +781,10 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
             showSkeletalOverlay = s.showSkeletalOverlay,
             showMuscularOverlay = s.showMuscularOverlay,
             physiologyPlaying = s.physiologyPlaying,
-            heartRateBpm = s.heartRateBpm
+            heartRateBpm = s.heartRateBpm,
+            activeProcess = s.physiology.activeProcess,
+            showFlowParticles = s.physiology.showFlowParticles,
+            physiologySnapshot = s.physiology.snapshot
         )
     }
 }

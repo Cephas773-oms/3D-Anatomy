@@ -216,6 +216,9 @@ private fun MainScreenContent(
                 viewModel.setCategoryFilter(cat)
                 viewModel.navigateTo(AppNavItem.INDIVIDUAL_ORGANS)
             },
+            onStartSimulation = { proc, openLab ->
+                viewModel.startPhysiologyProcess(proc, openExplorer = true, openLab = openLab)
+            },
             onNavigate = { viewModel.navigateTo(it) }
         )
 
@@ -257,7 +260,13 @@ private fun MainScreenContent(
             onShowAllOrgans = { viewModel.showAllOrgans() },
             onToggleIsolateOrgan = { organId -> viewModel.toggleIsolateOrgan(organId) },
             onSetInfoSheetExpanded = { expanded -> viewModel.setInfoSheetExpanded(expanded) },
-            onStartRelatedQuiz = { sysId -> viewModel.startQuizForOrganSystem(sysId) }
+            onStartRelatedQuiz = { sysId -> viewModel.startQuizForOrganSystem(sysId) },
+            onSelectPhysiologyProcess = { proc -> viewModel.startPhysiologyProcess(proc) },
+            onApplyPhysiologyPreset = { preset -> viewModel.applyPhysiologyPreset(preset) },
+            onUpdatePhysiologyParams = { transform -> viewModel.updatePhysiologyParams(transform) },
+            onResetPhysiology = { viewModel.resetPhysiologySimulation() },
+            onToggleFlowParticles = { viewModel.toggleFlowParticles() },
+            onSetPhysiologyLabSheetOpen = { open -> viewModel.setPhysiologyLabSheetOpen(open) }
         )
 
         AppNavItem.ORGAN_SYSTEMS -> OrganSystemsScreen(
